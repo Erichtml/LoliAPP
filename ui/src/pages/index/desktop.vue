@@ -34,6 +34,7 @@
             </div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
+            <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div v-if="enableFoods" class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
             <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
@@ -2493,7 +2494,8 @@ export default {
         'browser': 'apps_webui', 'assis': 'apps_assis',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
-        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'timetable': 'apps_timetable'
+        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'timetable': 'apps_timetable',
+        'bilibili': 'apps_bilis'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -2847,6 +2849,10 @@ export default {
       var self = this;
       this.desktopStatusMonitorTimer = setInterval(function () {
         self.syncDesktopRuntimeStatus();
+        // ★ 2.0.89 本体内置哔哩后台听：播控 HTTP 服务（18093）自愈 +
+        //   bilis 页 own 的后台听 2s 追平曲目/进度
+        try { if (typeof self.syncPageOwnDisplayState === 'function') self.syncPageOwnDisplayState(); } catch (e3) {}
+        try { self.startLmcHttpServer(); } catch (e2) {}
       }, 3000);
     },
 
@@ -2856,6 +2862,109 @@ export default {
         this.desktopStatusMonitorTimer = null;
       }
     },
+
+    // ---- 2.0.89 跨应用/跨页播控 HTTP 服务（端口 18093；本体 bilis 后台听）----
+    // 自 LoliMedia desktop.vue v1.21.57 同款移植。路由：
+    //   GET /lmc            → 播放快照即答即回（请求本身就是心跳）
+    //   GET /lmc/cmd?a=xx   → toggle/next/prev，restoreState 对齐后走本页
+    //                          musicMixin 的 handleMusicCommand（与 $falcon
+    //                          music_command 同一分发面）
+    //   POST /lmc/queue     → 页内大数据通道（哔哩合集/分P后台听）：
+    //                          body JSON {action:'play_list'|'stop_bg', list, mode}
+    // jsapi HttpServer（$falcon.jsapi 探测 + bridge 导出兜底），tick 驱动自愈。
+    // 注：若 LoliMedia（尾9）同时在跑，两端抢绑 18093——先绑定者服务，协议一致。
+    startLmcHttpServer() {
+      if (this.lmcHttpServer) {
+        if (this._lmcStartOk) return;
+        var r2 = null;
+        try { r2 = this.lmcHttpServer.start({ port: 18093, bind: '127.0.0.1' }); } catch (e1) { r2 = null; }
+        if (r2 !== false) this._lmcStartOk = true;
+        return;
+      }
+      var srv = null;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi) {
+          srv = $falcon.jsapi.HttpServer || $falcon.jsapi.httpserver || null;
+        }
+      } catch (e) {}
+      if (!srv) {
+        var M2 = null;
+        try { M2 = require('bridge'); } catch (e8) {}
+        if (!M2) { try { M2 = (typeof bridge !== 'undefined') ? bridge : null; } catch (e9) {} }
+        if (M2 && M2.default) M2 = M2.default;
+        srv = M2 ? (M2.HttpServer || M2.httpserver || null) : null;
+      }
+      if (typeof srv === 'function') {
+        var inst = null;
+        try { inst = new srv(); } catch (e0) {}
+        if (inst && typeof inst.start === 'function') srv = inst;
+      }
+      if (!srv || typeof srv.start !== 'function' || typeof srv.setEventCallback !== 'function') return;
+      this.lmcHttpServer = srv;
+      var started = null;
+      try { started = srv.start({ port: 18093, bind: '127.0.0.1' }); } catch (e1) { started = null; }
+      this._lmcStartOk = started !== false;
+      var self = this;
+      try {
+        srv.setEventCallback(function (events) {
+          try {
+            for (var i = 0; i < (events ? events.length : 0); i++) self.onLmcHttpEvent(events[i]);
+          } catch (e2) {}
+        });
+      } catch (e3) {}
+    },
+    lmcHttpRespond(id, status, obj) {
+      var srv = this.lmcHttpServer;
+      if (!srv || typeof srv.respond !== 'function') return;
+      try { srv.respond(id, status, JSON.stringify(obj || {}), 'application/json'); } catch (e) {}
+    },
+    onLmcHttpEvent(evt) {
+      if (!evt || typeof evt !== 'object' || evt.type !== 'request') return;
+      var path = typeof evt.path === 'string' ? evt.path : '';
+      var q = evt.query && typeof evt.query === 'object' ? evt.query : {};
+      if (path === '/lmc') {
+        var st = null;
+        try { st = this.$Dbase.read('desktop_player_state'); } catch (e1) {}
+        var np = (st && st.nowPlaying) || {};
+        this.lmcHttpRespond(evt.id, 200, {
+          ts: Date.now(),
+          playing: !!(st && st.playing),
+          paused: !!(st && st.paused),
+          nowPlaying: { title: String(np.title || ''), singer_text: String(np.singer_text || '') },
+          v: this.appVersion || ''
+        });
+        return;
+      }
+      if (path === '/lmc/cmd') {
+        var act = String(q.a || q.action || '');
+        if (act !== 'toggle' && act !== 'next' && act !== 'prev') {
+          this.lmcHttpRespond(evt.id, 400, { error: 'bad_action' });
+          return;
+        }
+        try { this.restoreState(); } catch (e6) {}   // 对齐队列/当前歌再分发
+        this.handleMusicCommand({ data: { action: act } });
+        this.lmcHttpRespond(evt.id, 200, { ok: 1, action: act });
+        return;
+      }
+      if (path === '/lmc/queue') {
+        // 页内大数据通道（哔哩合集/分P后台听）：POST body JSON（原生上限 1MB），
+        // 载荷 {action:'play_list'|'play_list_at'|'stop_bg', list, mode}，走 handleMusicCommand 同一分发面
+        var payload = null;
+        var raw = '';
+        if (typeof q.data === 'string' && q.data) raw = q.data;
+        else if (typeof evt.body === 'string' && evt.body) raw = evt.body;
+        if (raw) { try { payload = JSON.parse(raw); } catch (e7) { payload = null; } }
+        if (!payload || !payload.action) {
+          this.lmcHttpRespond(evt.id, 400, { error: 'no_action' });
+          return;
+        }
+        this.handleMusicCommand({ data: payload });
+        this.lmcHttpRespond(evt.id, 200, { ok: 1, action: payload.action });
+        return;
+      }
+      this.lmcHttpRespond(evt.id, 404, { error: 'not_found' });
+    },
+    runLmcExtTick() { this.startLmcHttpServer(); },   // 兼容壳：老调用点归一到 HTTP 服务自愈
 
     readDesktopPlayerState() {
       if (!this.$Dbase || typeof this.$Dbase.read !== 'function') return null;

@@ -1,5 +1,5 @@
 // music.js - 修复跳过歌曲导致封面/歌词错位
-import { FANQIE_API_URL, MUSIC_API_URL } from './base.js';
+import { BILI_API_URL, FANQIE_API_URL, MUSIC_API_URL } from './base.js';
 import { getSongUrlInfo as getNeteaseSongUrlInfo, getLyric as getNeteaseLyric } from './netease.js';
 
 export const musicMixin = {
@@ -11,6 +11,8 @@ export const musicMixin = {
       audioPlaybackRate: 1.0,
       nowPlaying: {},
       audioPlaying: false, audioPaused: false,
+      // ★ v1.22.7 页面 own 后台听（bilis pageOwn）的桌面只读镜像
+      bgOwnActive: false, bgOwnPlaying: false, bgOwnPaused: false,
       audioPosition: 0, audioDuration: 0, audioInfoTimer: null,
       skipCount: 0, showQueue: false,
       
@@ -112,6 +114,15 @@ export const musicMixin = {
           this.playQueue = queue;
         }
         var bgSong = this.$Dbase.read('system_current_song');
+        // 哔哩后台听分两家：bilis 页 own 的（pageOwn=1，单视频后台听）引擎不收编——
+        // 一旦把 native isAudioPlaying 当成自己的，轮询会检测"播完"然后拿音乐队列切歌，
+        // 把 bilis 页的连播劫持掉。合集后台听已改走引擎 play_list（引擎 own），正常收编。
+        if (bgSong && bgSong.pageOwn) {
+          // ★ v1.22.7：页面 own 的后台听由 bilis 页推进，桌面只做显示镜像；
+          //   绝不认领播放（认领会触发播完检测拿音乐队列切歌，劫持 bilis 连播）。
+          this.syncPageOwnDisplayState();
+          return;
+        }
         if (bgSong && bgSong.id) {
           var bgDurationMs = this.getSongDurationMs(bgSong);
           var parts = (bgSong.name || ' - ').split(' - ');
@@ -124,6 +135,7 @@ export const musicMixin = {
             local_path: bgSong.localPath || '',
             sourceType: bgSong.sourceType || '',
             platform: bgSong.platform || '',
+            page_index: Number(bgSong.page_index) || 0,
             is_local: !!bgSong.localPath
           };
           this.audioDuration = bgDurationMs;
@@ -135,6 +147,53 @@ export const musicMixin = {
           }
         }
       } catch(e) {}
+    },
+
+    // ★ v1.22.7 页面 own 后台听的只读显示镜像。
+    //   bilis.vue 的单视频后台听 / 引擎不可用兜底会把 desktop_player_state 写成
+    //   nowPlaying.pageOwn=1；以前 restoreState 见到 pageOwn 直接 return，桌面迷你
+    //   播控永远停在上一首（主人报「回桌面还是以前的内容」）。这里只同步显示字段，
+    //   audioPlaying 恒 false——maybeForwardBiliCommand 才能把 HOME 面板的
+    //   toggle/next/prev 继续转给 bilis 页；同时停掉引擎自己的轮询，防它把
+    //   pageOwn 音频误判成自己的曲目播完而自动切歌。
+    syncPageOwnDisplayState() {
+      if (!this.$Dbase) return false;
+      var st = null;
+      try { st = this.$Dbase.read('desktop_player_state'); } catch (e) { return false; }
+      var np = st && st.nowPlaying;
+      if (!st || !np || !np.pageOwn) {
+        if (this.bgOwnActive) {
+          this.bgOwnActive = false;
+          this.bgOwnPlaying = false;
+          this.bgOwnPaused = false;
+          if (this.nowPlaying && this.nowPlaying.pageOwn) {
+            this.nowPlaying = {};
+            this.audioPosition = 0;
+            this.audioDuration = 0;
+          }
+        }
+        return false;
+      }
+      if (this.audioPlaying) {
+        this.audioPlaying = false;
+        this.audioPaused = false;
+        this.stopAudioInfoPolling();
+      }
+      var dur = this.normalizeDurationToMs(st.duration || np.duration || 0);
+      this.bgOwnActive = true;
+      this.bgOwnPlaying = !!st.playing;
+      this.bgOwnPaused = !!st.paused;
+      this.nowPlaying = {
+        ...np,
+        title: np.title || '',
+        singer_text: np.singer_text || '',
+        cover: np.cover || '',
+        duration: dur
+      };
+      this.audioDuration = dur;
+      var pos = Number(st.position || 0);
+      if (pos >= 0) this.audioPosition = pos;
+      return true;
     },
 
     syncStateToDbase() {
@@ -238,6 +297,10 @@ export const musicMixin = {
         payload = e;
       }
       if (!payload || !payload.action) return;
+
+      // 哔哩后台听 owns the player：toggle/next/prev 转发给 bilis 页（它轮询消费），
+      // 不然引擎会把哔哩音频当自家歌接管（restoreState 已杜绝收编，这里兜命令侧）
+      if (this.maybeForwardBiliCommand(payload.action)) return;
       
       if (payload.action === 'play_song') {
         var song = payload.song;
@@ -252,7 +315,11 @@ export const musicMixin = {
       else if (payload.action === 'play_list') {
         if (!payload.list || !payload.list.length) return;
         this.playQueue = payload.list; this.playQueueIdx = 0; this.skipCount = 0;
+        // ★ 分P/合集建单时页面把「顺序/随机」一并下发，引擎不必再让用户去播控循环切换
+        if (payload.mode === 'random') this.playMode = 2;
+        else if (payload.mode === 'seq') this.playMode = 0;
         if (this.$Dbase) this.$Dbase.write('desktop_play_queue', this.playQueue);
+        this.syncStateToDbase();
         this.fetchUrlAndPlay(this.playQueue[0]);
       }
       else if (payload.action === 'play_list_at') {
@@ -263,7 +330,10 @@ export const musicMixin = {
         this.playQueue = payload.list;
         this.playQueueIdx = startIndex;
         this.skipCount = 0;
+        if (payload.mode === 'random') this.playMode = 2;
+        else if (payload.mode === 'seq') this.playMode = 0;
         if (this.$Dbase) this.$Dbase.write('desktop_play_queue', this.playQueue);
+        this.syncStateToDbase();
         this.fetchUrlAndPlay(this.playQueue[this.playQueueIdx]);
       }
       else if (payload.action === 'toggle') this.togglePlayPause();
@@ -274,16 +344,8 @@ export const musicMixin = {
       else if (payload.action === 'vol_down') this.volDown();
       else if (payload.action === 'cycle_speed') this.cycleSpeed();
       else if (payload.action === 'clear_queue') this.clearQueue();
+      else if (payload.action === 'stop_bg') this.stopBgPlayback();
       else if (payload.action === 'remove_queue_item') this.removeQueueItem(payload.index);
-      // ★ v2.0.34 播控中心跨应用 API 新增：绝对量控制（协议与上面同一定义域）
-      else if (payload.action === 'jump') {
-        if (typeof payload.index === 'number' && payload.index >= 0 && payload.index < this.playQueue.length) {
-          this.jumpToQueue(payload.index);
-        }
-      }
-      else if (payload.action === 'seek') this.seekTo(payload.position);
-      else if (payload.action === 'set_volume') this.setVolume(payload.value);
-      else if (payload.action === 'set_speed') this.setSpeed(payload.value);
     },
 
     isNeteaseSong(song) {
@@ -298,6 +360,39 @@ export const musicMixin = {
     isFanqieAudioSong(song) {
       return !!(song && (song.sourceType === 'fanqie_audio' || song.platform === 'fanqie'));
     },
+    // 哔哩后台听（bilis 页 own 的音频）：引擎不接管播放/续播，只把播控命令
+    // 转发给 bilis 页消费（它有自己的 URL 解析与连播队列，塞进引擎会重造一套上游层）。
+    isBiliVideoSong(song) {
+      return !!(song && (song.sourceType === 'bili_video' || song.platform === 'bili'));
+    },
+    // 停引擎 own 的后台播（哔哩合集后台听退出用）：只停音频清面板，不动音乐队列语义
+    stopBgPlayback() {
+      try { if (this.$videoPlayer) this.$videoPlayer.stopAudio(); } catch (e) {}
+      this.audioPlaying = false; this.audioPaused = false;
+      this.audioPosition = 0;
+      this.nowPlaying = {};
+      this.stopAudioInfoPolling();
+      try { this.$Dbase.write('desktop_player_state', null); } catch (e) {}
+      try { this.$Dbase.write('system_current_song', null); } catch (e) {}
+    },
+    forwardBiliBgCommand(action) {
+      if (!this.$Dbase) return false;
+      try {
+        this.$Dbase.write('bili_bg_cmd', { action: String(action || ''), ts: Date.now() });
+        return true;
+      } catch (e) { return false; }
+    },
+    maybeForwardBiliCommand(action) {
+      // 当前播控状态的主人是不是哔哩后台听：读 desktop_player_state 而不是引擎内存，
+      // 宿主重启后引擎内存为空也能正确路由。引擎自己在播（audioPlaying）时不转发。
+      if (action !== 'toggle' && action !== 'next' && action !== 'prev') return false;
+      if (this.audioPlaying) return false;
+      if (!this.$Dbase) return false;
+      var st = null;
+      try { st = this.$Dbase.read('desktop_player_state'); } catch (e) {}
+      if (!st || !(st.nowPlaying && st.nowPlaying.pageOwn)) return false;
+      return this.forwardBiliBgCommand(action);
+    },
 
     _writeSystemSong(url) {
       if (!this.$Dbase || !this.nowPlaying) return;
@@ -310,7 +405,8 @@ export const musicMixin = {
           quality: this.nowPlaying.quality,
           localPath: this.nowPlaying.local_path || '',
           sourceType: this.nowPlaying.sourceType || '',
-          platform: this.nowPlaying.platform || ''
+          platform: this.nowPlaying.platform || '',
+          page_index: Number(this.nowPlaying.page_index) || 0
         });
       } catch(e) {}
     },
@@ -470,6 +566,10 @@ export const musicMixin = {
         this.fetchNeteaseUrlAndPlay(song);
         return;
       }
+      if (this.isBiliVideoSong(song)) {
+        this.fetchBiliAudioAndPlay(song);
+        return;
+      }
       if (!this.$Fetch) { 
         this.initBridge();
         if (!this.$Fetch) {
@@ -498,33 +598,91 @@ export const musicMixin = {
       this.syncStateToDbase(); 
       if (this.$videoPlayer) try { this.$videoPlayer.stopAudio(); } catch (e) {}
 
+      // ★ 预取命中：上一首在播时已把这首的直链解析好，直接开播，省一次解析往返
+      var self = this;
+      var cached = this.takeQqUrlCache(song.song_mid);
+      if (cached) {
+        this.nowPlaying.quality = cached.quality;
+        this.nowPlaying.play_url = cached.url;
+        this.skipCount = 0;
+        this.startAudioPlayback(cached.url);
+        return;
+      }
+
+      this.fetchQqSongUrl(song).then(function(r) {
+        // ★ 检查序列号：如果已经切歌了，丢弃这个过期的回调
+        if (self._playSeq !== mySeq) return;
+        if (r) {
+          self.nowPlaying.quality = r.quality;
+          self.nowPlaying.play_url = r.url;
+          self.skipCount = 0;
+          self.startAudioPlayback(r.url);
+        } else { self.playSongFallback(song, 0, mySeq); }
+      }).catch(function() {
+        if (self._playSeq !== mySeq) return;
+        self.playSongFallback(song, 0, mySeq);
+      });
+    },
+
+    // QQ 音乐直链解析（播放与预取共用）：成功回 {url, quality}，失败回 null
+    fetchQqSongUrl(song) {
       var creds = null;
       if (this.$Dbase) try { creds = this.$Dbase.read('qqmusic_credentials'); } catch(e) {}
       var qualities = creds ? ["F000|flac", "M800|mp3", "M500|mp3", "C400|m4a"] : ["M800|mp3", "M500|mp3", "C400|m4a"];
       var body = { song_mid: song.song_mid, media_mid: song.media_mid || '', qualities: qualities };
       if (creds) Object.assign(body, creds);
-
       var self = this;
-      this.$Fetch.fetch(this.baseUrl + '/music/song/url/multi', {
+      return this.$Fetch.fetch(this.baseUrl + '/music/song/url/multi', {
         method: 'POST', timeout: 12, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
       }).then(function(res) {
-        // ★ 检查序列号：如果已经切歌了，丢弃这个过期的回调
-        if (self._playSeq !== mySeq) return;
-        if (!res.ok) return self.playSongFallback(song, 0, mySeq); 
+        if (!res.ok) return null;
         var data = JSON.parse(self.resText(res));
-        if (data.code !== 1 || !data.data || !data.data.urls) return self.playSongFallback(song, 0, mySeq); 
+        if (data.code !== 1 || !data.data || !data.data.urls) return null;
         var found = data.data.urls.find(function(u) { return u.has_url && u.play_url; });
-        if (found) {
-          var qMap = { 'F000|flac': 'flac', 'M800|mp3': '320', 'M500|mp3': '128', 'C400|m4a': 'm4a' };
-          self.nowPlaying.quality = qMap[found.quality] || '128';
-          self.nowPlaying.play_url = found.play_url;
-          self.skipCount = 0;
-          self.startAudioPlayback(found.play_url);
-        } else { self.playSongFallback(song, 0, mySeq); }
-      }).catch(function() { 
-        if (self._playSeq !== mySeq) return;
-        self.playSongFallback(song, 0, mySeq); 
+        if (!found) return null;
+        var qMap = { 'F000|flac': 'flac', 'M800|mp3': '320', 'M500|mp3': '128', 'C400|m4a': 'm4a' };
+        return { url: found.play_url, quality: qMap[found.quality] || '128' };
       });
+    },
+
+    // 预取缓存：QQ 音乐直链有时效，缓存 20 分钟内视为新鲜，取出即作废（一次性）
+    isQqUrlCached(mid) {
+      var c = (this._qqUrlCache || {})[mid];
+      return !!(c && c.url && Date.now() - c.at < 20 * 60 * 1000);
+    },
+    takeQqUrlCache(mid) {
+      if (!this.isQqUrlCached(mid)) return null;
+      var c = this._qqUrlCache[mid];
+      delete this._qqUrlCache[mid];
+      return c;
+    },
+    // 歌一开播就预解析下一首的直链（随机模式预取随机下一首，与 playNext 同思路）
+    qqPrefetchNext() {
+      try {
+        if (!this.$Fetch || !Array.isArray(this.playQueue) || this.playQueue.length < 2) return;
+        var len = this.playQueue.length;
+        var idx;
+        if (this.playMode === 2) {
+          idx = Math.floor(Math.random() * len);
+          if (idx === this.playQueueIdx) idx = (this.playQueueIdx + 1) % len;
+        } else idx = (this.playQueueIdx + 1) % len;
+        var song = this.playQueue[idx];
+        // 只预取 QQ 音乐源（本地/直链/番茄/网易云走各自通道，无需预解析）
+        if (!song || !song.song_mid || this.isLocalSong(song) || this.isDirectAudioSong(song) ||
+            this.isFanqieAudioSong(song) || this.isNeteaseSong(song)) return;
+        if (this.isQqUrlCached(song.song_mid)) return;
+        this._qqPrefetching = this._qqPrefetching || {};
+        if (this._qqPrefetching[song.song_mid]) return; // 在途去重
+        var self = this;
+        this._qqPrefetching[song.song_mid] = true;
+        this.fetchQqSongUrl(song).then(function(r) {
+          delete self._qqPrefetching[song.song_mid];
+          if (r) {
+            self._qqUrlCache = self._qqUrlCache || {};
+            self._qqUrlCache[song.song_mid] = { url: r.url, quality: r.quality, at: Date.now() };
+          }
+        }).catch(function() { delete self._qqPrefetching[song.song_mid]; });
+      } catch (e) {}
     },
 
     async fetchNeteaseUrlAndPlay(song, mySeq) {
@@ -619,6 +777,140 @@ export const musicMixin = {
       });
     },
 
+    // ★ 哔哩合集后台听（2026-11-04）：引擎 own 的 bili 视频→音频连播。
+    //   与 bilis 页 own 的单视频后台听（pageOwn=1，命令仍转发）互不影响。
+    // ★ v1.21.78 对齐 bilis.vue collectPlayableUrls(payload, true)：音频字段优先 +
+    //   dash.audio/video 的 base/backup、durl.url/backup_url、urls[] 条目全收。
+    //   旧版漏 backup_url 数组，直链 403 时没有退路。
+    collectBiliUrls(payload) {
+      if (!payload || typeof payload !== 'object') return [];
+      var urls = [];
+      var push = function (u) {
+        if (!u || typeof u !== 'string' || !u.length) return;
+        if (Array.isArray(u)) { for (var q = 0; q < u.length; q++) push(u[q]); return; }
+        if (u.indexOf('//') === 0) u = 'https:' + u;
+        if (urls.indexOf(u) === -1) urls.push(u);
+      };
+      [payload.audio_url, payload.audio_play_url, payload.direct_audio_url,
+        payload.original_audio_url, payload.background_audio_url,
+        payload.download_url, payload.direct_url, payload.original_url,
+        payload.url, payload.play_url].forEach(push);
+      var lists = [payload.durl, payload.urls];
+      for (var i = 0; i < lists.length; i++) {
+        if (!Array.isArray(lists[i])) continue;
+        for (var j = 0; j < lists[i].length; j++) {
+          var it = lists[i][j] || {};
+          push(it.url); push(it.backup_url || it.backupUrl);
+          push(it.audio_url || it.audio_play_url); push(it.download_url);
+          push(it.direct_url); push(it.original_url); push(it.play_url);
+        }
+      }
+      if (payload.dash && typeof payload.dash === 'object') {
+        var groups = [payload.dash.audio, payload.dash.video];
+        for (var g = 0; g < groups.length; g++) {
+          if (!Array.isArray(groups[g])) continue;
+          for (var k = 0; k < groups[g].length; k++) {
+            var d = groups[g][k] || {};
+            push(d.base_url || d.baseUrl || d.url);
+            push(d.backup_url || d.backupUrl);
+          }
+        }
+      }
+      return urls;
+    },
+    // ★ v1.21.78 B 站 CDN 要 Referer/UA，原生直连 m4s 会被 403（表现为「有进度无声音」）。
+    //   与 bilis.buildBiliAudioProxyUrl 同款：native getAudioProxyUrl 代理优先，裸链兜底。
+    getBiliAudioProxyUrl(url) {
+      if (!url || typeof url !== 'string') return '';
+      try {
+        var M = this.$bridge;
+        if (!M) { try { M = require('bridge'); } catch (e) {} }
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (!M) return '';
+        var actual = M.default ? M.default : M;
+        var mods = [];
+        if (this.$bridge && this.$bridge.Shell) mods.push(this.$bridge.Shell);
+        if (actual.Shell) mods.push(actual.Shell);
+        if (actual.Video) mods.push(actual.Video);
+        for (var i = 0; i < mods.length; i++) {
+          if (mods[i] && typeof mods[i].getAudioProxyUrl === 'function') {
+            return mods[i].getAudioProxyUrl(
+              url,
+              'https://www.bilibili.com',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+              'https://www.bilibili.com'
+            ) || '';
+          }
+        }
+      } catch (e) {}
+      return '';
+    },
+    fetchBiliAudioAndPlay(song) {
+      if (!song || !song.bvid) return;
+      if (!this.$Fetch) {
+        this.initBridge();
+        if (!this.$Fetch) {
+          this.nowPlaying = { ...song, quality: 'error' };
+          this.syncStateToDbase();
+          return;
+        }
+      }
+      this._playSeq = (this._playSeq || 0) + 1;
+      var mySeq = this._playSeq;
+      var durationMs = this.getSongDurationMs(song);
+      this.nowPlaying = {
+        ...song, title: song.title || '加载中...', quality: 'loading', play_url: ''
+      };
+      this.audioPosition = 0; this.audioDuration = durationMs;
+      this.audioPlaying = false;
+      this.parsedLyrics = []; this.currentLyricIndex = 0;
+      this._writeSystemSong();
+      this.syncStateToDbase();
+      if (this.$videoPlayer) try { this.$videoPlayer.stopAudio(); } catch (e) {}
+      var self = this;
+      this.$Fetch.fetch(BILI_API_URL + '/bili/video/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bvid: song.bvid, page_index: Number(song.page_index) || 0, force_quality: 16 })
+      }).then(function (res) {
+        if (self._playSeq !== mySeq) return;
+        if (!res.ok) { self.nowPlaying.quality = 'error'; self.syncStateToDbase(); return; }
+        var data = null;
+        try { data = JSON.parse(self.resText ? self.resText(res) : res.text()); } catch (e) {}
+        if (data && data.code !== 1) { self.nowPlaying.quality = 'error'; self.syncStateToDbase(); return; }
+        // ★ v1.22.6 总时长：v2 线路给 timelength(ms)，官方线路 /bili/video/url 给的是
+        //   length(ms)（真机实测 212394≈3'32"）——之前只读 timelength，官方线路恒 0，
+        //   面板 00:00 只能等原生 ffprobe 兜底（还要几秒）。这里把常见字段全覆盖。
+        var dInfo = data && data.data ? data.data : null;
+        var tl = dInfo ? (Number(dInfo.timelength) || Number(dInfo.length)
+                          || Number(dInfo.duration_ms) || 0) : 0;
+        if (!tl && dInfo) {
+          var dSec = Number(dInfo.duration) || 0;
+          if (dSec > 0) tl = dSec < 3600 ? dSec * 1000 : dSec;
+        }
+        if (tl > 0) {
+          self.nowPlaying.duration = tl;
+          self.audioDuration = tl;
+        }
+        var urls = (data && data.data) ? self.collectBiliUrls(data.data) : [];
+        if (!urls.length) { self.nowPlaying.quality = 'error'; self.syncStateToDbase(); return; }
+        self.nowPlaying.quality = 'video-audio';
+        self.skipCount = 0;
+        // bilis.buildBackgroundAudioCandidates 同款：每个直链先造代理版，代理优先、裸链兜底
+        var candidates = [];
+        for (var ci = 0; ci < urls.length; ci++) {
+          var proxied = self.getBiliAudioProxyUrl(urls[ci]);
+          if (proxied && candidates.indexOf(proxied) === -1) candidates.push(proxied);
+          if (candidates.indexOf(urls[ci]) === -1) candidates.push(urls[ci]);
+        }
+        self._playUrlCandidates = candidates.slice(1);
+        self._playUrlIdx = 0;
+        self.startAudioPlayback(candidates[0]);
+      }).catch(function () {
+        if (self._playSeq !== mySeq) return;
+        self.nowPlaying.quality = 'error'; self.syncStateToDbase();
+      });
+    },
     doSkip(song) {
       this.skipCount++;
       if (this.skipCount >= this.playQueue.length) {
@@ -637,7 +929,18 @@ export const musicMixin = {
       }
       var durationMs = this.normalizeDurationToMs(this.nowPlaying.duration);
       if (durationMs > 0) this.nowPlaying.duration = durationMs;
-      var ok = this.$videoPlayer.playAudio(url, durationMs);
+      var ok = false;
+      try { ok = !!this.$videoPlayer.playAudio(url, durationMs); } catch (e0) { ok = false; }
+      if (!ok && this._playUrlCandidates && this._playUrlCandidates.length) {
+        // ★ v1.21.78 播失败逐个退候选（bilis.startBackgroundAudioPlayback 同款）
+        while (!ok && this._playUrlCandidates.length) {
+          url = this._playUrlCandidates.shift();
+          this._playUrlIdx = (this._playUrlIdx || 0) + 1;
+          try { if (this.$videoPlayer.stopAudio) this.$videoPlayer.stopAudio(); } catch (e1) {}
+          try { ok = !!this.$videoPlayer.playAudio(url, durationMs); } catch (e2) { ok = false; }
+        }
+      }
+      if (!ok) { this.nowPlaying.quality = 'error'; this.syncStateToDbase(); return; }
       if (ok) {
         this._btDropHandled = false;   // ★ 蓝牙热插拔：新曲目重置 bt_drop 消费标记
         this.audioPlaying = true; this.audioPaused = false;
@@ -656,14 +959,14 @@ export const musicMixin = {
           } catch(e) {}
         }
         this.startAudioInfoPolling();
+        this.qqPrefetchNext(); // ★ 趁本首在播，预解析下一首的直链
       }
     },
 
     startAudioInfoPolling() {
       this.stopAudioInfoPolling();
       var lastPosition = 0; var lastPlayingState = true;
-      // v2.0.44 引擎假活自愈跟踪（健康时间戳挂 vm：闭包变量换曲即丢）
-      var lastRawPos = 0; var frozenTicks = 0;
+      this._earlyDeadTicks = 0;   // ★ v1.21.79 早夭自愈：起播即死（子进程秒退）计数
       var self = this;
       this.audioInfoTimer = setInterval(function() {
         if (!self.$videoPlayer) return;
@@ -674,6 +977,8 @@ export const musicMixin = {
           if (keys && keys.length) {
             for (var ki = 0; ki < keys.length; ki++) {
               var act = keys[ki].action;
+              // 耳机按键与播控同源同语义：哔哩后台听 owns 时同样只转发不接管
+              if (self.maybeForwardBiliCommand(act)) continue;
               if (act === 'toggle') self.togglePlayPause();
               else if (act === 'next') self.playNext();
               else if (act === 'prev') self.playPrev();
@@ -690,41 +995,16 @@ export const musicMixin = {
           self._btDropHandled = true;
           self.audioPaused = true; self.audioPlaying = false; lastPlayingState = false;
         }
-        // v2.0.44 引擎假活自愈：isPlaying 冻结 true 但 position 连续 20 拍（10s）
-        // 纹丝不动 = ffmpeg 已死/输出停摆（审计遗留：假活态 500ms 轮询永不停，
-        // playing:true 冻结误导所有消费方）。真播放 position 每拍都在走，暂停走
-        // isPlaying=false 分支不进此守卫。连续 3 次假活（换曲也救不活）则停
-        // 轮询置 error idle，等用户手动点播（startAudioPlayback 重启轮询）。
-        if (isPlaying && info && info.position > 0) {
-          if (info.position === lastRawPos) {
-            frozenTicks++;
-            if (frozenTicks >= 20) {
-              frozenTicks = 0; lastRawPos = 0;
-              // 距上次健康播放超 5 分钟 = 新的独立事故，历史假活计数清零
-              if (Date.now() - (Number(self._engineHealthyAt) || 0) > 300000) self._engineFrozenNexts = 0;
-              self._engineFrozenNexts = (Number(self._engineFrozenNexts) || 0) + 1;
-              try { self.$videoPlayer.stopAudio(); } catch (eFz) {}
-              self.audioPlaying = false; lastPlayingState = false; lastPosition = 0;
-              if (self._engineFrozenNexts >= 3) {
-                self._engineFrozenNexts = 0;
-                if (self.nowPlaying) self.nowPlaying.quality = 'error';
-                self.stopAudioInfoPolling();
-                self.syncStateToDbase();
-                return;
-              }
-              self.syncStateToDbase();
-              self.handleAutoNext();
-              return;
-            }
-          } else {
-            frozenTicks = 0;
-            self._engineHealthyAt = Date.now();   // position 在走 = 引擎健康
-          }
-          lastRawPos = info.position;
-        }
         if (info) {
           self.audioPosition = info.position || 0;
-          if (info.duration && info.duration > 0) self.audioDuration = self.normalizeDurationToMs(info.duration);
+          if (info.duration && info.duration > 0) {
+            self.audioDuration = self.normalizeDurationToMs(info.duration);
+            // ★ v1.22.6 原生探测回填的时长同步进 nowPlaying，播控面板/桌面状态才不会
+            //   出现「总时长已经拿到但 nowPlaying.duration 仍 0」。
+            if (!self.normalizeDurationToMs(self.nowPlaying && self.nowPlaying.duration)) {
+              self.nowPlaying.duration = self.audioDuration;
+            }
+          }
           if (self.parsedLyrics.length > 0 && self.audioPosition > 0) {
             var idx = -1;
             for (var li = 0; li < self.parsedLyrics.length; li++) {
@@ -737,9 +1017,23 @@ export const musicMixin = {
         }
         if (isPlaying) {
           self.audioPlaying = true; self.audioPaused = false;
+          self._earlyDeadTicks = 0;
           if (self.audioPosition > 0) lastPosition = self.audioPosition;
           lastPlayingState = true;
         } else {
+          // ★ v1.21.79 早夭自愈：真机实锤（DictPen log 13:46）——子进程起播 ~0.5s 即死时
+          //   下方三个 shouldAutoNext 条件全失配（pos=507>500 / duration 未知 / lastPosition<10000），
+          //   引擎永远卡「以为在播」的静音态。非暂停 + 位置从未起来，连 12 拍（6s）判死切下一首。
+          if (!self.audioPaused && self.audioPosition < 3000 && lastPosition < 3000) {
+            self._earlyDeadTicks = (self._earlyDeadTicks || 0) + 1;
+            if (self._earlyDeadTicks >= 12) {
+              self._earlyDeadTicks = 0;
+              self.stopAudioInfoPolling(); self.handleAutoNext();
+              return;
+            }
+          } else {
+            self._earlyDeadTicks = 0;
+          }
           if (!self.audioPaused && (self.audioPlaying || lastPlayingState)) {
             var shouldAutoNext = false;
             if (self.audioPosition <= 500 && lastPosition > 3000) shouldAutoNext = true;
@@ -766,6 +1060,8 @@ export const musicMixin = {
     },
 
     togglePlayPause() {
+      // ★ v1.22.7 pageOwn 后台听的播控归 bilis 页：这里只转发命令，不能起引擎播放
+      if (this.bgOwnActive) { this.handleMusicCommand({ action: 'toggle' }); return; }
       if (!this.$videoPlayer) return;
       if (this.audioPaused) {
         this.$videoPlayer.resumeAudio(); this.audioPaused = false; this.audioPlaying = true;
@@ -777,15 +1073,22 @@ export const musicMixin = {
         this.startAudioPlayback(this.nowPlaying.play_url);
       }
     },
+    randomQueueIndex() {
+      var len = this.playQueue.length;
+      if (len <= 1) return 0;
+      var idx = Math.floor(Math.random() * len);
+      if (idx === this.playQueueIdx) idx = (this.playQueueIdx + 1) % len;
+      return idx;
+    },
     playPrev() {
       if (!this.playQueue.length) return; this.skipCount = 0;
-      if (this.playMode === 2) this.playQueueIdx = Math.floor(Math.random() * this.playQueue.length);
+      if (this.playMode === 2) this.playQueueIdx = this.randomQueueIndex();
       else this.playQueueIdx = (this.playQueueIdx - 1 + this.playQueue.length) % this.playQueue.length;
       this.fetchUrlAndPlay(this.playQueue[this.playQueueIdx]);
     },
     playNext() {
       if (!this.playQueue.length) return;
-      if (this.playMode === 2) this.playQueueIdx = Math.floor(Math.random() * this.playQueue.length);
+      if (this.playMode === 2) this.playQueueIdx = this.randomQueueIndex();
       else this.playQueueIdx = (this.playQueueIdx + 1) % this.playQueue.length;
       this.fetchUrlAndPlay(this.playQueue[this.playQueueIdx]);
     },
@@ -816,58 +1119,6 @@ export const musicMixin = {
       this.audioPlaybackRate = next;
       if (this.$videoPlayer) this.$videoPlayer.setPlaybackRate(next);
       this.syncStateToDbase();
-    },
-
-    // ===== v2.0.34 播控中心跨应用 API 支撑方法 =====
-    // seekTo / setVolume / setSpeed 供 handleMusicCommand 的绝对量动作调用；
-    // getMusicStateSnapshot 供 /mc state 与兜底通道回实时状态（读组件内存值，
-    // 永远新鲜——desktop_player_state 落盘有去重键，稳态播放时 position 会滞留）
-    seekTo(positionMs) {
-      var v = Number(positionMs);
-      if (!isFinite(v) || v < 0) return;
-      if (this.$videoPlayer && typeof this.$videoPlayer.seekAudio === 'function') {
-        try { this.$videoPlayer.seekAudio(v); } catch (e) {}
-      }
-      this.audioPosition = v;
-      this.syncStateToDbase();
-    },
-    setVolume(value) {
-      var v = Number(value);
-      if (!isFinite(v)) return;
-      if (v < 0) v = 0;
-      if (v > 2) v = 2;
-      v = Math.round(v * 10) / 10;
-      this.audioVolume = v;
-      if (this.$videoPlayer && typeof this.$videoPlayer.setAudioVolume === 'function') {
-        try { this.$videoPlayer.setAudioVolume(v); } catch (e) {}
-      }
-      this.syncStateToDbase();
-    },
-    setSpeed(value) {
-      var v = Number(value);
-      if (!isFinite(v)) return;
-      if (v < 0.5) v = 0.5;
-      if (v > 3) v = 3;
-      this.audioPlaybackRate = v;
-      if (this.$videoPlayer && typeof this.$videoPlayer.setPlaybackRate === 'function') {
-        try { this.$videoPlayer.setPlaybackRate(v); } catch (e) {}
-      }
-      this.syncStateToDbase();
-    },
-    getMusicStateSnapshot() {
-      var np = this.nowPlaying || {};
-      return {
-        playing: !!this.audioPlaying, paused: !!this.audioPaused,
-        position: this.audioPosition || 0, duration: this.audioDuration || 0,
-        mode: this.playMode || 0, modeText: ['顺序', '单曲', '随机'][this.playMode || 0],
-        volume: this.audioVolume, speed: this.audioPlaybackRate,
-        queueLen: (this.playQueue || []).length, queueIdx: this.playQueueIdx,
-        nowPlaying: np && np.song_mid ? {
-          song_mid: np.song_mid, title: np.title || '', singer_text: np.singer_text || '',
-          cover: np.cover || '', quality: np.quality || '', duration: np.duration || 0
-        } : null,
-        ts: Date.now()
-      };
     },
 
     // ★ 修复：歌词请求带序列号，回调时校验

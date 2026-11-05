@@ -2,21 +2,17 @@ const DESKTOP_ACTIVITY_KEY = 'desktop_activity_status';
 const DESKTOP_RUNTIME_KEY = 'desktop_runtime_status';
 
 export const DESKTOP_ACTIVITY_PRESETS = {
-  apps_assis: { scene: 'assis', label: '学习ing', priority: 118, kind: 'software' },
-  apps_chats: { scene: 'chat', label: '聊天ing', priority: 116, kind: 'software' },
-  apps_chaty: { scene: 'chaty', label: '水群ing', priority: 114, kind: 'software' },
-  apps_rccws: { scene: 'cc', label: 'CCing', priority: 111, kind: 'software' },
-  tools_camera: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
+  apps_music: { scene: 'music', label: '听歌ing', priority: 120, kind: 'software' },
+  apps_bilis: { scene: 'bilibili', label: '哔哩ing', priority: 112, kind: 'software' },
+  apps_novel: { scene: 'novel', label: '小说ing', priority: 110, kind: 'software' },
   tools_settings: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
   miniapp_tools: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' }
 };
 
 export const DESKTOP_ACTIVITY_ALIASES = {
-  assis: 'apps_assis',
-  claude: 'apps_chats',
-  chaty: 'apps_chaty',
-  rccws: 'apps_rccws',
-  camera: 'tools_camera',
+  music: 'apps_music',
+  bilibili: 'apps_bilis',
+  novel: 'apps_novel',
   settings: 'tools_settings',
   tools: 'miniapp_tools'
 };

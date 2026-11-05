@@ -203,6 +203,217 @@ export function setActiveNetworkRoute(mode) {
 
 applyNetworkRouteConfig(ACTIVE_NETWORK_ROUTE_MODE);
 
+// ===== 本体内置哔哩页固定线路（2.0.89）=====
+// 主人定：LoliAPP 本体的 B 站内容固定走 api.loliyc.com，不随网络线路切换。
+// BILI_API_URL 仅被哔哩页（apps/bilis.vue）与内嵌播放器（tools/video.vue）消费，
+// chaty/auth 等其余模块走自己的 API_BASE_URL，不受影响。
+BILI_API_URL = 'https://api.loliyc.com';
+
+// ===== LoliOpen v2 请求层（自 LoliMedia base.js 移植；本体固定官方线、无密钥）=====
+// 固定官方线不配 key：lmV2Has 恒 false，哔哩页整体回落免鉴权旧端点（/bili/*），
+// 行为等同 LoliMedia 官方线路。函数签名与 LoliMedia 保持一致，bilis.vue 零改动。
+const LM_V2_BASE_URL = joinUrl(BILI_API_URL, '/lm/v2');
+export function effectiveLmApiKey() { return ''; } // 固定官方线：永不启用 v2 鉴权
+export function isBuiltinLmApiKey() { return false; }
+export function maskLmApiKey(key) {
+  var k = String(key || '');
+  if (!k) return '';
+  if (k.length <= 14) return k.slice(0, 6) + '…';
+  return k.slice(0, 11) + '…' + k.slice(-4);
+}
+
+function lmResText(res) {
+  var text = '';
+  try { text = res && res.text ? res.text() : ((res && (res.body || res._body)) || ''); } catch (e) {}
+  return String(text);
+}
+
+// 统一 v2 请求核心：resolve(data)（code:0；迁移期兼容旧信封 code:1），
+// reject({code,message,status})。
+export function lmRequestWith(base, key, path, options) {
+  options = options || {};
+  return new Promise(function(resolve, reject) {
+    var M = pickBridgeModule();
+    var Fetch = ensureBridgeInstance(M ? (M.Fetch || null) : null);
+    if (!Fetch || typeof Fetch.fetch !== 'function') { reject({ code: -1, message: 'fetch 不可用', status: 0 }); return; }
+    var url = String(base || '') + (String(path).charAt(0) === '/' ? path : '/' + path);
+    var q = options.query;
+    if (q && typeof q === 'object') {
+      var parts = [];
+      for (var k in q) {
+        if (!Object.prototype.hasOwnProperty.call(q, k)) continue;
+        var v = q[k];
+        if (v === undefined || v === null) continue;
+        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+      }
+      if (parts.length) url += '?' + parts.join('&');
+    }
+    var useKey = options.noAuth ? '' : (options.key || key || '');
+    var headers = { 'X-Protocol': 'lm/v2' };
+    if (useKey) headers['Authorization'] = 'Bearer ' + useKey;
+    var p = null;
+    try {
+      var req = { method: options.method || 'GET', timeout: options.timeout || 15, headers: headers };
+      if (options.body !== undefined && options.body !== null) {
+        req.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+        if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      }
+      p = Fetch.fetch(url, req);
+    } catch (e) { reject({ code: -1, message: 'fetch 异常', status: 0 }); return; }
+    if (!p || typeof p.then !== 'function') { reject({ code: -1, message: 'fetch 不可用', status: 0 }); return; }
+    p.then(function(res) {
+      var status = res && typeof res.status === 'number' ? res.status : (res && res.ok ? 200 : 0);
+      var data = null;
+      try { data = JSON.parse(lmResText(res).trim()); } catch (e2) {}
+      if (data && typeof data === 'object' && typeof data.code !== 'undefined') {
+        if (data.code === 0 || data.code === 1) { resolve(data.data); return; } // v2 成功 / 迁移期旧信封
+        reject({ code: data.code, message: data.message || data.error || '请求失败', status: status });
+        return;
+      }
+      reject({ code: -1, message: status ? 'HTTP ' + status : '响应不可解析', status: status });
+    }).catch(function() {
+      reject({ code: -1, message: '网络错误或超时', status: 0 });
+    });
+  });
+}
+
+// 主上游请求入口（全局绑定）
+export function lmRequest(path, options) {
+  return lmRequestWith(LM_V2_BASE_URL, effectiveLmApiKey(), path, options);
+}
+
+// ---- 多上游服务上下文（v0.3 服务目录）---- 本体无多上游：ctx 恒 null，这些仅为签名兼容
+export function createSvcContext(baseUrl, key, caps) {
+  return { baseUrl: BILI_API_URL, lmV2Base: LM_V2_BASE_URL, key: '', caps: caps || null };
+}
+export function lmCtxRequest(ctx, path, options) {
+  if (!ctx) return lmRequest(path, options);
+  return lmRequestWith(ctx.lmV2Base || LM_V2_BASE_URL, ctx.key || '', path, options);
+}
+var _lmV2CapCache = { ts: 0, ok: false, endpoints: [], raw: null, services: [] };
+// 本体固定官方线无 key：不发探测请求，直接宣告不可用（调用方回落旧端点）
+export function probeLmV2(force) {
+  _lmV2CapCache.ok = false;
+  _lmV2CapCache.endpoints = [];
+  _lmV2CapCache.raw = null;
+  _lmV2CapCache.services = [];
+  return Promise.resolve(false);
+}
+export function lmV2Has(endpoint) {
+  if (!effectiveLmApiKey()) return false;
+  return _lmV2CapCache.ok && _lmV2CapCache.endpoints.indexOf(endpoint) >= 0;
+}
+export function lmV2Services() { return _lmV2CapCache.services || []; }
+export function lmV2RawCaps() { return _lmV2CapCache.raw; }
+
+// v2 Video 模型 → bilis 页既有的列表条目形状（bvid/author/play 平铺）
+export function lmVideoToLegacy(v) {
+  if (!v || typeof v !== 'object') return null;
+  var author = v.author || {};
+  var stats = v.stats || {};
+  var extra = v.extra || {};
+  return {
+    bvid: extra.bvid || v.id || '',
+    aid: extra.aid,
+    title: v.title || '',
+    author: author.name || '',
+    author_mid: author.id || '',
+    cover: v.cover || '',
+    duration: v.duration,
+    play: stats.play || 0,
+    danmaku: stats.danmaku || 0,
+    like: stats.like || 0,
+    description: v.desc || '',
+    pubdate: v.published_at || 0
+  };
+}
+
+// v2 Stream 模型 → bilis/video 页的播放地址收集形状（play_url 主消费 + dash 兜底）
+export function lmStreamToLegacy(s) {
+  if (!s || typeof s !== 'object') return null;
+  var out = {};
+  var q0 = (s.qualities && s.qualities[0]) || null;
+  if (q0 && q0.url) { out.play_url = q0.url; out.url = q0.url; }
+  var extra = s.extra || {};
+  if (extra.audio_url) out.audio_url = extra.audio_url;
+  var dashStreams = (s.dash && Array.isArray(s.dash.video_streams)) ? s.dash.video_streams : [];
+  if (extra.audio_url || dashStreams.length) {
+    var videoArr = [];
+    for (var i = 0; i < dashStreams.length; i++) {
+      var it = dashStreams[i] || {};
+      videoArr.push({ base_url: it.base_url || it.url, backup_url: it.backup_urls || it.backup_url });
+    }
+    out.dash = {
+      audio: extra.audio_url ? [{ base_url: extra.audio_url }] : [],
+      video: videoArr
+    };
+  }
+  return out;
+}
+
+function _v2PlatformPath(platform, endpoint) {
+  var p = String(platform || 'bilibili').trim() || 'bilibili';
+  return '/video/' + encodeURIComponent(p) + '/' + endpoint;
+}
+
+// 便捷封装：热门/搜索（仅 v2 路径；本体无 key，页面层 lmV2Has 恒 false，实际走旧端点）
+export function lmHotVideos(count) {
+  return lmRequest('/video/bilibili/hot', { query: { count: count || 20 } }).then(function(d) {
+    var list = (d && d.list) || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = lmVideoToLegacy(list[i]);
+      if (v && v.bvid) out.push(v);
+    }
+    return out;
+  });
+}
+export function lmSearchVideos(keyword, page, count) {
+  return lmRequest('/video/bilibili/search', { query: { keyword: keyword, page: page || 1, count: count || 20 } }).then(function(d) {
+    var list = (d && d.list) || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = lmVideoToLegacy(list[i]);
+      if (v && v.bvid) out.push(v);
+    }
+    return out;
+  });
+}
+export function lmCtxHotVideos(ctx, count, platform) {
+  if (count && typeof count === 'string' && !/^\d+$/.test(count)) {
+    if (!platform) platform = count;
+    count = undefined;
+  }
+  return lmCtxRequest(ctx, _v2PlatformPath(platform, 'hot'), { query: { count: count || 20 } }).then(function(d) {
+    var list = (d && d.list) || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = lmVideoToLegacy(list[i]);
+      if (v && v.bvid) out.push(v);
+    }
+    return out;
+  });
+}
+export function lmCtxSearchVideos(ctx, keyword, page, count, platform) {
+  if (count && typeof count === 'string' && !/^\d+$/.test(count)) {
+    if (!platform) platform = count;
+    count = undefined;
+  }
+  return lmCtxRequest(ctx, _v2PlatformPath(platform, 'search'), { query: { keyword: keyword, page: page || 1, count: count || 20 } }).then(function(d) {
+    var list = (d && d.list) || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = lmVideoToLegacy(list[i]);
+      if (v && v.bvid) out.push(v);
+    }
+    return out;
+  });
+}
+export function lmCtxHas(ctx, endpoint, platform) {
+  if (!ctx) return lmV2Has(endpoint);
+  return false; // 本体无多上游：ctx 路径恒不可用，回落旧端点
+}
+
 // URL builders
 export function createAppDownloadUrl(fileName) {
   return joinUrl(APP_UPDATE_FILES_BASE_URL, '/' + fileName);

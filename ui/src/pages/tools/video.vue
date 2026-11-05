@@ -85,12 +85,11 @@
       </div>
     </div>
 
-    <!-- ★ 双指缩放/漫游手势层（v2.0.31 混合缩放）：dst=缩放矩形∩屏幕（跟手长大填满两侧
-         空地、永不越屏），越屏部分 player.setCrop 裁源补足；1x 单指仍是纯 tap 切控制栏 -->
+    <!-- ★ 双指缩放/漫游手势层（独立页）：changedTouches 挂 event 本体（e.touches 常
+         undefined）；手势后 600ms 内的补发 click 被 onScreenTap 守卫吞掉不切控制栏 -->
     <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker"
          @touchstart="onPlayerTouchStart" @touchmove="onPlayerTouchMove"
-         @touchend="onPlayerTouchEnd" @touchcancel="onPlayerTouchCancel"
-         @click="onScreenTap"></div>
+         @touchend="onPlayerTouchEnd" @touchcancel="onPlayerTouchCancel" @click="onScreenTap"></div>
 
     <div class="top-bar" v-if="!embedded && showControls && !showEndScreen && !errorPopup">
       <div class="top-left" v-if="!embedded" @click="goBack">
@@ -152,15 +151,15 @@
 
 <script>
 import { isCvi } from '@/res/version.js';
-import { BILI_API_URL } from '@/res/base.js';
+import { BILI_API_URL, lmRequest, lmStreamToLegacy, lmV2Has, probeLmV2 } from '@/res/base.js';
 
-// ★ 视频双指缩放（v2.0.31 混合版：dst=∩屏幕跟手长大+越屏部分裁源）：全部状态走非响应式
-//   _vz*——视频面在 native KMS 层，缩放经 player.setRect/setCrop 直达，页面上没有任何
-//   依赖缩放值的节点，零响应式写=零重渲染
+// ★ 视频双指缩放（自 LoliAPP v2.0.31 混合版移植：dst=∩屏幕跟手长大+越屏部分裁源）：
+//   全部状态走非响应式 _vz*——视频面在 native KMS 层，缩放经 player.setRect/setCrop
+//   直达，页面上没有任何依赖缩放值的节点，零响应式写=零重渲染
 const VZ_SCALE_MAX = 4;
 const VZ_SCALE_MIN = 1;
 const VZ_SNAP_SCALE = 1.05;  // 松手低于此值回弹 1x（与相册一致）
-const VZ_APPLY_MS = 66;      // setRect+setCrop 节流：~15fps 前导+尾随冲刷（reneg 开销可控）
+const VZ_APPLY_MS = 33;      // setRect+setCrop 节流：~30fps 前导+尾随冲刷（跟手；输出死区挡住无变化下发）
 
 export default {
   // ★ 支持被 bilis 收藏页详情弹窗内嵌（tools_video 路由独立用法不带 props，行为不变）
@@ -180,6 +179,24 @@ export default {
       if (!this.embedded) return;
       if (!newVal || newVal === oldVal) return;
       this.reloadFromLoadOptions();
+    },
+    // ★ 内嵌模式宿主矩形变化（半屏↔全屏切换 / 左栏宽度复测）：重算基础矩形并即时挪面。
+    //   1.21.26 及此前全屏切换根本不重算——native 面板停留在半屏基础矩形（宿主只放大了
+    //   web 层 hole，KMS 面不跟 CSS 走），缩放锚点也停在旧矩形。这里用与捏合同一条
+    //   setRect 通道（2.0.28 起真机验证过的 overlay 类型化接口）把新基础矩形下发；
+    //   未初始化/旧 .so 时 vzApplyRect 自行 no-op，行为同旧版。
+    //   字段比对门控：宿主 computed 每次重算都换新对象，数值未变时（如依赖链重评估）
+    //   绝不能误触发缩放归零。
+    inlineRect: {
+      handler(newVal, oldVal) {
+        if (!this.embedded) return;
+        var a = newVal || {}, b = oldVal || {};
+        if (Number(a.top) === Number(b.top) && Number(a.left) === Number(b.left) &&
+            Number(a.width) === Number(b.width) && Number(a.height) === Number(b.height) &&
+            Number(a.physicalScale) === Number(b.physicalScale)) return;
+        this.getScreenSize();   // videoTop/Left/W/H + nativeVideo*（锚点）随新矩形刷新
+        this.vzResetZoom(true); // 基础矩形变了：缩放态归零（同换源语义），在播时经 setRect 挪面
+      }
     }
   },
   data() {
@@ -199,6 +216,7 @@ export default {
       screenRotation: 0, screenXOffset: 0, screenYOffset: 0,
       videoTop: 50, videoLeft: 0, videoWidth: 936, videoHeight: 180,
       nativeVideoX: 0, nativeVideoY: 0, nativeVideoWidth: 936, nativeVideoHeight: 280,
+      nativePhysicalScale: 1,   // 样式→物理坐标比例（966 设备视口 936≠物理 966 时 >1），由宿主 inlineRect.physicalScale 提供
       topBarPadding: 20, bottomBarPadding: 20,
       isP5Mode: false, useSystemVideoPlayer: false,
       systemPlayerLaunched: false, systemPlayerHiddenOnce: false,
@@ -305,11 +323,14 @@ export default {
     //   触发时都会先看到此标志，不会再碰原生单例 Video
     this._isDestroyed = true;
     this.videoValidationGeneration++;
-    this.cleanup();
+    // v1.21.78 引擎 owns 的 B 站合集后台听在播时，stop/release 都要让路——
+    //   release 会拆掉整个原生单例 Video（含音频），退出页面即哑巴。
+    var engineBg = this.engineBiliBgActive();
+    this.cleanup(engineBg);
     try { console.warn('[bili-video] player destroy, release native surface'); } catch (e) {}
     // ★ 修复 bili 关闭黑屏：原生 stop() 只释放 GStreamer pipeline，不清理 native 视频面；
     //   release() 才会清理视频面/代理/媒体键，避免 root hole 消失后 native 面残留黑屏
-    if (this.player && this.player.release) {
+    if (!engineBg && this.player && this.player.release) {
       try { this.player.release(); } catch(e) {}
     }
     this.player = null;
@@ -393,9 +414,8 @@ export default {
           if (Dbase && typeof Dbase.read === 'function') {
             var configs = Dbase.read('sys_adaptation_configs');
             if (configs && typeof configs === 'object') {
-              this.isP5Mode = !!configs.p5VideoCoords;
               this.useSystemVideoPlayer = !!configs.useSystemVideoPlayer;
-            } else { var val = Dbase.read('sys_p5_video'); this.isP5Mode = !!val; }
+            }
           }
         }
       } catch(e) {}
@@ -572,6 +592,7 @@ export default {
         self.errorPopupText = (size === 0 ? '视频文件为空，可能下载失败或尚未完成。' : '视频文件不存在。') +
           '\n\n文件路径: ' + expectedPath + '\n\n请返回本地视频列表删除后重新下载。';
         self.errorPopup = true;
+        self.emitControlState();
       }).catch(function() {
         if (self.playerPageDestroyed || generation !== self.videoValidationGeneration || self.videoPath !== expectedPath) return;
         self.startSelectedVideoPlayer();
@@ -601,14 +622,14 @@ export default {
             } catch(e2) { ok = false; }
             if (ok) {
               var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
-              if (!falcon || typeof falcon.navTo !== 'function') { this.errorPopupText = '无法打开官方播放器：falcon.navTo 不可用'; this.errorPopup = true; }
+              if (!falcon || typeof falcon.navTo !== 'function') { this.errorPopupText = '无法打开官方播放器：falcon.navTo 不可用'; this.errorPopup = true; this.emitControlState(); }
               else {
                 this.systemPlayerLaunched = true;
                 try { falcon.navTo('falcon://8001661999525016/index', { url: targetUrl || this.videoPath, title: this.videoTitle || '' }); var self = this; setTimeout(function () { self.closeSelfPage(); }, 200); return; }
-                catch(e3) { this.errorPopupText = '打开官方播放器异常：' + String(e3 && e3.message ? e3.message : e3); this.errorPopup = true; }
+                catch(e3) { this.errorPopupText = '打开官方播放器异常：' + String(e3 && e3.message ? e3.message : e3); this.errorPopup = true; this.emitControlState(); }
               }
             }
-            if (!ok) { this.errorPopupText = (detail && detail.trim && detail.trim()) ? detail : '启动系统播放器失败'; if (this.errorPopupText.length > 10000) this.errorPopupText = this.errorPopupText.substring(0, 10000); this.errorPopup = true; }
+            if (!ok) { this.errorPopupText = (detail && detail.trim && detail.trim()) ? detail : '启动系统播放器失败'; if (this.errorPopupText.length > 10000) this.errorPopupText = this.errorPopupText.substring(0, 10000); this.errorPopup = true; this.emitControlState(); }
           }
         } catch(e) {}
         this.useSystemVideoPlayer = false; this.showControls = true; this.loading = true;
@@ -624,7 +645,10 @@ export default {
     closeErrorPopup() {
       this.errorPopup = false;
       this.errorPopupText = '';
-      // ★ 关闭错误弹窗后返回上一页
+      // ★ 内嵌模式必须广播：宿主控制栏/弹幕层按 errorPopup 让路（showPlayError 同理），
+      //   不发这帧宿主会一直藏着控制栏
+      this.emitControlState();
+      // ★ 关闭错误弹窗后返回上一页（内嵌模式 no-op，详情弹窗自带关闭）
       this.goBack();
     },
 
@@ -684,6 +708,8 @@ export default {
         if (!ew) ew = 936; if (!eh) eh = 280;
         var r = this.inlineRect || {};
         var rTop = Number(r.top), rLeft = Number(r.left), rW = Number(r.width), rH = Number(r.height);
+        var rScale = Number(r.physicalScale);
+        this.nativePhysicalScale = (isFinite(rScale) && rScale >= 0.5 && rScale <= 4) ? rScale : 1;
         this.videoTop = (isFinite(rTop) && rTop >= 0) ? Math.floor(rTop) : 0;
         this.videoLeft = (isFinite(rLeft) && rLeft >= 0) ? Math.floor(rLeft) : 0;
         this.videoWidth = (isFinite(rW) && rW > 0) ? Math.floor(rW) : Math.max(1, Math.floor(ew - 280));
@@ -715,12 +741,16 @@ export default {
       this.nativeVideoHeight = this.videoWidth;
     },
 
-    // ★ 内嵌模式：逻辑横屏坐标 → native 视频面物理坐标（含 270° 硬件旋转与 cfg 偏移）
+    // ★ 内嵌模式：逻辑横屏坐标 → native 视频面物理坐标（含 270° 硬件旋转与 cfg 偏移）。
+    //    宿主传入的 videoTop/Left/Width/Height 是样式单位，native 视频面吃物理像素，
+    //    先按 nativePhysicalScale（物理宽/视口宽）放大再映射，否则 966/936 设备宽高各按比例小一截。
     calculateNativeVideoRect() {
-      var top = Number(this.videoTop) || 0;
-      var left = Number(this.videoLeft) || 0;
-      var width = Math.max(1, Number(this.videoWidth) || 1);
-      var height = Math.max(1, Number(this.videoHeight) || 1);
+      var scale = Number(this.nativePhysicalScale);
+      if (!isFinite(scale) || scale <= 0) scale = 1;
+      var top = Math.round((Number(this.videoTop) || 0) * scale);
+      var left = Math.round((Number(this.videoLeft) || 0) * scale);
+      var width = Math.max(1, Math.round((Number(this.videoWidth) || 1) * scale));
+      var height = Math.max(1, Math.round((Number(this.videoHeight) || 1) * scale));
       var rotation = Number(this.screenRotation) || 0;
       var xoffset = Number(this.screenXOffset) || 0;
       var yoffset = Number(this.screenYOffset) || 0;
@@ -896,7 +926,8 @@ export default {
         currentPageIndex: this.currentPageIndex,
         loading: this.loading,
         errorPopup: this.errorPopup,
-        showEndScreen: this.showEndScreen
+        showEndScreen: this.showEndScreen,
+        videoEnded: this.videoEnded
       };
     },
 
@@ -915,6 +946,9 @@ export default {
       // 停止所有定时器
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
+      // ★ 定时器停了 500ms 广播也就停了——宿主（bilis 内嵌）靠 video-state 才知道 errorPopup，
+      //   必须在此主动发一帧，否则报错弹窗被宿主 z12000 控制栏压在下面看不见
+      this.emitControlState();
     },
 
     // ★ 通过 C++ getState 接口检查管线错误
@@ -942,11 +976,17 @@ export default {
       }
 
       this.player = vm.Video;
-      this._vzFrameW = 0; this._vzFrameH = 0;  // 新源整帧尺寸未知，下次手势懒取（caps 未协商时重试）
+      this._vzFrameW = 0; this._vzFrameH = 0; this._vzLastRectKey = null; this._vzLastCropKey = null;  // 新源整帧未知懒取；死区台账随新管线作废
       this.vzResetZoom(false);  // 新管线按基础矩形 play：缩放态必须归零（换源/旋转重启共用本入口）
       this.playStartTime = Date.now();
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
+      this._blankRestartCount = 0;   // ★ 息屏连播：新管线归零息屏期静默重启台账
+      this._btSwapCount = 0;   // ★ 蓝牙热插拔：连上蓝牙自动切输出的重启台账（限 3 次防枚举抖动死循环）
+      // ★ 首帧冻结看门狗台账（1.21.38/1.21.40）：随新管线归零
+      this._sfLastPos = -1;
+      this._sfFreezeCount = 0;
+      this._sfActCount = 0;
 var ok;
       // ★ 内嵌模式：nativeVideo* 已经 calculateNativeVideoRect 完成 270° 旋转/偏移映射；
       //    独立全屏页：nativeVideo* 与 videoTop/videoLeft/videoHeight/videoWidth 一致，行为不变
@@ -1016,6 +1056,31 @@ var detail = '';
           if (self.errorCheckCount % 4 === 0) {  // 每 2 秒检查一次
             var stateInfo = self.checkPipelineState();
             if (stateInfo && stateInfo.hasError) {
+              // ★ 息屏连播：息屏中管线报错（如运行中被 VOP DISABLE 打死）不弹错——
+              //   屏是黑的弹窗也看不见还断了连播；改静默整管线重启（play 会再判
+              //   息屏走纯音频），台账限 3 次防死循环。亮屏时报错走原路弹窗。
+              if (typeof self.player.screenBlanked === 'function' && self.player.screenBlanked() && (self._blankRestartCount || 0) < 3) {
+                self._blankRestartCount = (self._blankRestartCount || 0) + 1;
+                self.restartPlayerWithState(self.currentDisplayTime, true);
+                return;
+              }
+              // ★ 蓝牙热插拔：管线音频设备=蓝牙而当前 sink 已不是（断开把 alsasink
+              //   打死）——属预期不弹错（弹了用户也只会看到莫名报错），静默整管线重启
+              //   到当前设备并暂停=自动暂停语义，限 3 次防抖动死循环。
+              var btPipeDev = null, btSinkDev = null;
+              try {
+                var btEI = self.player.getInfo();
+                if (btEI) { btPipeDev = btEI.audio_device; btSinkDev = btEI.sink_device; }
+              } catch (btE) {}
+              if (btPipeDev && btPipeDev.indexOf('bluealsa') >= 0
+                  && btSinkDev && btSinkDev.indexOf('bluealsa') < 0
+                  && (self._btSwapCount || 0) < 3) {
+                self._btSwapCount = (self._btSwapCount || 0) + 1;
+                self.isPlaying = false;
+                self.restartPlayerWithState(self.currentDisplayTime, false);
+                self.emitControlState();
+                return;
+              }
               var errMsg = stateInfo.error || '未知播放错误';
               self.showPlayError('视频播放出错\n\n' + errMsg + '\n\n文件: ' + self.videoPath);
               try { self.player.stop(); } catch(e) {}
@@ -1025,6 +1090,51 @@ var detail = '';
 
           var info = self.player.getInfo();
           if (!info) return;
+
+          // ★ 息屏连播唤醒恢复：息屏期管线是纯音频面（kmssink 在 VOP DISABLE 下无法
+          //   preroll，起管线时 native 自动换 fakesink）；亮屏后整管线重启补回视频面，
+          //   保进度保播放态（与旋转重启同款已验证路径）。二次确认防亮屏瞬断误触发。
+          if (info.audio_only && typeof self.player.screenBlanked === 'function' && !self.player.screenBlanked()) {
+            if (!self._wakeRecoverArmed) {
+              self._wakeRecoverArmed = true;
+              setTimeout(function () {
+                self._wakeRecoverArmed = false;
+                if (self.playerPageDestroyed || self._isDestroyed || !self.player) return;
+                try {
+                  if (self.player.screenBlanked()) return;            // 又息屏了：继续纯音频
+                  var cur = self.player.getInfo();
+                  if (!cur || !cur.audio_only) return;                 // 已被其它路径换过管线
+                } catch (e) { return; }
+                self._blankRestartCount = 0;
+                self.restartPlayerWithState(self.currentDisplayTime, self.isPlaying);
+              }, 400);
+            }
+          }
+
+          // ★ 蓝牙热插拔：管线的音频设备是 play() 时烘焙的，连上/断开蓝牙当前 sink
+          //   会变而管线不变（alsasink 指着旧设备）。连上→保进度保播放态整管线重启
+          //   自动切换；断开→自动暂停。播放键恢复走 togglePlay 死设备检测重启。
+          //   限 3 次防 bluealsa 枚举抖动死循环，新管线归零。
+          if (info.audio_device && info.sink_device && info.audio_device !== info.sink_device) {
+            var pipeWasBt = info.audio_device.indexOf('bluealsa') >= 0;
+            var sinkIsBt = info.sink_device.indexOf('bluealsa') >= 0;
+            if (self.isPlaying && sinkIsBt && !pipeWasBt && (self._btSwapCount || 0) < 3) {
+              self._btSwapCount = (self._btSwapCount || 0) + 1;
+              self.restartPlayerWithState(self.currentDisplayTime, true);
+              return;
+            }
+            if (self.isPlaying && pipeWasBt && !sinkIsBt) {
+              try { self.player.pause(); } catch (eBt1) {}
+              self.isPlaying = false;
+              self.emitControlState();
+              return;
+            }
+            if (!self.isPlaying && pipeWasBt && !sinkIsBt && (self._btSwapCount || 0) < 3) {
+              self._btSwapCount = (self._btSwapCount || 0) + 1;
+              self.restartPlayerWithState(self.currentDisplayTime, false);
+              return;
+            }
+          }
 
           // ★ 收到有效播放数据后，关闭 loading 并取消超时
           if (!self.hasReceivedFrame) {
@@ -1081,10 +1191,15 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
                     self.stallCount = 0;
                     self.resetDanmakuState();
                   } else {
-                    self.isPlaying = false;
                     self.stallCount = 0;
-                    self.videoEnded = true;
-                    self.onVideoEnd();
+                    // ★ 一次性门（1.21.35）：EOS 后 position 恒冻结，不挡会每 2s 重入 onVideoEnd
+                    //   → 内嵌推荐连播会被重复 auto_next 连跳多集；
+                    //   videoEnded 在所有新源/重播/seek 路径已复位，天然当门用
+                    if (!self.videoEnded) {
+                      self.videoEnded = true;
+                      self.isPlaying = false;
+                      self.onVideoEnd();
+                    }
                   }
                 }
               }
@@ -1094,6 +1209,42 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
             self.lastCheckTime = info.position;
             self.currentTime = info.position;
+
+            // ★ 首帧冻结看门狗（1.21.38/1.21.40 四档升级）：换源连播后旧管线 stop 的
+            //   异步尾帧/EOS 可能把新管线拍停在 preroll——画面定格第一帧、position 恒不涨、
+            //   结束检测管不到（离尾部远）、也不报错（管线自认正常，主人实测无报错面板）。
+            //   1.21.38 的 resume 推不动这种卡死；主人手动解法=拖进度条（=seek flush 重启
+            //   管线，画面闪一下即恢复）⟹ 升级阶梯：resume×2 → seek(0) flush → 整管线重启
+            //   （restartPlayerWithState(0,true)，与分P切换/旋转同款已验证路径）。
+            //   条件：应播(isPlaying)且已过 loading 且已见帧，position 连续 3 拍(1.5s)钉死在
+            //   开头 2s 内（远离末尾，不与结束 stall 检测重叠）。用户暂停(isPlaying=false)/
+            //   初始缓冲(hasReceivedFrame=false)不触发；正常播放中网络抖动时 resume/seek 幂等无害。
+            if (self.isPlaying && !self.loading && self.hasReceivedFrame) {
+              var sfFrozen = (info.position === self._sfLastPos)
+                && info.position < 2000
+                && (info.duration <= 0 || info.position < info.duration - 2500);
+              if (sfFrozen) {
+                self._sfFreezeCount++;
+                if (self._sfFreezeCount >= 3) {
+                  self._sfFreezeCount = 0;
+                  var act = self._sfActCount;
+                  if (act < 4) self._sfActCount = act + 1;
+                  try { console.warn('[bili-video] startup freeze, escalate act=' + (act + 1) + ' pos=' + info.position); } catch (e) {}
+                  if (act === 0 || act === 1) {
+                    try { self.player.resume(); } catch (e) {}
+                  } else if (act === 2) {
+                    try { self.player.seek(0); self.player.resume(); self.resetDanmakuState(); } catch (e) {}
+                  } else if (act === 3) {
+                    self._sfActCount = 4;  // 终档只来一次；重启后 hasReceivedFrame 归零天然退出检测
+                    self.restartPlayerWithState(0, true);
+                  }
+                  // act===4：四档都救不动（源本身有问题）→ 不再折腾，交给加载超时/错误检测
+                }
+              } else {
+                self._sfFreezeCount = 0;
+              }
+              self._sfLastPos = info.position;
+            }
           }
           if (typeof info.duration === 'number' && info.duration > 0) {
             self.totalDuration = info.duration;
@@ -1110,6 +1261,19 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         this.triggerAutoNext();
         return;
       }
+      // ★ 内嵌模式（1.21.35）：把结束事件上抛宿主——bilis 推荐连播的触发源。
+      //   此前只有队列连播(seq/random)才发 auto_next，普通播放结束事件根本到不了
+      //   bilis，推荐连播无从触发（1.21.34 主人报「连播不生效」根因）。
+      //   自带结束屏在组件内会被宿主 .ov 遮罩盖住不可见不可点，内嵌下不再展示：
+      //   宿主吃掉事件=换源连播，不吃（连播关/无候选）=停在末帧，按 ▶ 即重播
+      if (this.embedded) {
+        var falconE = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+        if (falconE && typeof falconE.emit === 'function') {
+          try { falconE.emit('tools_video', { action: 'auto_next', mode: '', bvid: this.ctxBvid || '', pageIndex: Number(this.currentPageIndex) || 0 }); } catch (e) {}
+        }
+        this.emitControlState();
+        return;
+      }
       if (this.isBiliMode && this.relatedVideos.length > 0) { this.showEndScreen = true; this.showControls = false; }
       this.emitControlState();
     },
@@ -1121,7 +1285,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.videoEnded = true;
       var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
       if (falcon && typeof falcon.emit === 'function') {
-        try { falcon.emit('tools_video', { action: 'auto_next', mode: mode }); } catch (e) {}
+        try { falcon.emit('tools_video', { action: 'auto_next', mode: mode, bvid: this.ctxBvid || '', pageIndex: Number(this.currentPageIndex) || 0 }); } catch (e) {}
       }
       this.cleanup();
       var self = this;
@@ -1168,7 +1332,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.showControls) this.scheduleHideControls();
     },
 
-    // ===== 视频双指缩放/漫游手势引擎（v2.0.26，移植相册 v2.0.25 真机定案形态） =====
+    // ===== 视频双指缩放/漫游手势引擎（自 LoliAPP v2.0.31 移植，真机定案形态） =====
     // 事件读取铁律同 extractKeyboardTouchPoint：列表挂 event 本体、changedTouches 优先
     // （e.touches 常 undefined）、坐标 pageX→screenX→clientX；跨帧触点池 _vzTouches
     // （identifier=内核 TRACKING_ID）。放大态(>1.001)单指漫游+边界钳制（缩放矩形恒罩住
@@ -1246,57 +1410,143 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       return Math.sqrt(dx * dx + dy * dy);
     },
 
-    // 逻辑横屏矩形 → native 物理矩形（与 calculateLayout/calculateNativeVideoRect 同一套映射，
-    // 但不做 max(0,·) 收敛——v2.0.31 起越屏部分由 vzApplyRect 交屏幕求交集+裁源，不靠 KMS）
+    // 逻辑横屏矩形 → native 面板矩形。内嵌=★锚定基础矩形仿射外推★：nativeVideo*
+    // （play() 实际下发的矩形，真机显示正确）与 videoTop/Left/Width/Height（样式单位）
+    // 构成一对锚点，缩放矩形沿同一映射外推——旋转/偏移/样式→物理比例（含两轴物理
+    // 比例不等的屏）全部吸收进锚点标定，不再复算第二套公式。1.21.26 教训：复算
+    // physPerCss×旋转的旁路映射与基础矩形坐标系不一致（屏边界也按 266 算），首捏
+    // 即坐标漂移+裁剪窗口错位；锚点法在 L1=L0 时恒等还原基础矩形，结构上不可能漂移。
+    // 独立页照旧直接转置（LoliAPP v2.0.31 真机验证路线）。
     vzLogicalToNative(top, left, width, height) {
       if (this.embedded) {
+        const bw = Math.max(1, Number(this.videoWidth) || 1);   // 基础逻辑宽（样式单位）
+        const bh = Math.max(1, Number(this.videoHeight) || 1);  // 基础逻辑高
+        const bTop = Number(this.videoTop) || 0;
+        const bLeft = Number(this.videoLeft) || 0;
+        const nx = Number(this.nativeVideoX) || 0;              // 基础 native 矩形（锚点）
+        const ny = Number(this.nativeVideoY) || 0;
+        const nw = Math.max(1, Number(this.nativeVideoWidth) || 1);
+        const nh = Math.max(1, Number(this.nativeVideoHeight) || 1);
         const rotation = Number(this.screenRotation) || 0;
-        const xoffset = Number(this.screenXOffset) || 0;
-        const yoffset = Number(this.screenYOffset) || 0;
-        if (rotation === 270) return { x: yoffset + top, y: xoffset + this.screenWidth - left - width, w: height, h: width };
-        if (rotation === 90) return { x: yoffset + this.screenHeight - top - height, y: xoffset + left, w: height, h: width };
-        if (rotation === 180) return { x: xoffset + this.screenWidth - left - width, y: yoffset + this.screenHeight - top - height, w: width, h: height };
-        return { x: xoffset + left, y: yoffset + top, w: width, h: height };
+        if (rotation === 270) {
+          // 转置+镜面：panel_x∝top（正向）、panel_y∝left+width（反向）、w∝height、h∝width
+          const kx = nw / bh, ky = nh / bw;
+          return { x: nx + (top - bTop) * kx,
+                   y: ny - ((left + width) - (bLeft + bw)) * ky,
+                   w: Math.max(1, Math.round(height * kx)),
+                   h: Math.max(1, Math.round(width * ky)) };
+        }
+        if (rotation === 90) {
+          // 转置：panel_x∝top+height（反向）、panel_y∝left（正向）
+          const kx = nw / bh, ky = nh / bw;
+          return { x: nx - ((top + height) - (bTop + bh)) * kx,
+                   y: ny + (left - bLeft) * ky,
+                   w: Math.max(1, Math.round(height * kx)),
+                   h: Math.max(1, Math.round(width * ky)) };
+        }
+        if (rotation === 180) {
+          const kx = nw / bw, ky = nh / bh;
+          return { x: nx - ((left + width) - (bLeft + bw)) * kx,
+                   y: ny - ((top + height) - (bTop + bh)) * ky,
+                   w: Math.max(1, Math.round(width * kx)),
+                   h: Math.max(1, Math.round(height * ky)) };
+        }
+        const kx0 = nw / bw, ky0 = nh / bh;
+        return { x: nx + (left - bLeft) * kx0,
+                 y: ny + (top - bTop) * ky0,
+                 w: Math.max(1, Math.round(width * kx0)),
+                 h: Math.max(1, Math.round(height * ky0)) };
       }
       // 独立全屏页：native 面在 480x960 raw portrait 空间，逻辑→物理=转置+x 镜面
-      // （同 calculateNativeVideoRect 的 270° 分支）。v2.0.28 真机反馈：纯转置下漫游
-      // x 与手指反向——基础矩形水平居中，镜面被对称性隐藏，非对称漫游才暴露。
+      // （同 calculateNativeVideoRect 的 270° 分支；LoliAPP v2.0.29 定案：无镜面则漫游 x 反向）
       return { x: top, y: this.screenWidth - left - width, w: height, h: width };
     },
 
-    vzClampXY(tx, ty) {
-      const s = this._vzScale;
+    // 漫游钳制（★1.21.33 盖基座行程=1.21.30 语义回归，native 空间逐轴精确钳）：
+    // 内容左上每轴 ∈ [H.hi−C, H.lo]——只需盖住 s=1 基座 H（C=H·s ⟹ 区间非空恒成立），
+    // 允许内容缘越出屏幕（黑边露出=可见段随漫游变=caps 重协商=边缘慢半拍——主人 1.21.32
+    // 实测定性「上下只能滚动一点点，还不如之前慢半拍那个版本好用」：行程优先于边缘顺滑，
+    // 1.21.30 的边缘小卡顿是可接受代价）。★1.21.32「盖住基座∧不出屏」区间在内容尺寸≈屏
+    // 尺寸（竖屏 2x：531×944 vs 屏 480×960）时行程趋零=矫枉过正；★1.21.31 钉锚更是死轴
+    // （横屏帧 y 轴任何倍率装得下=恒零行程）。native 空间钳后经各模式 css→native 雅可比回投
+    // （转置模式两轴交叉、方向含镜面），对基础洞不居屏/两轴物理比例不等天然正确。
+    vzClampXY(tx, ty, s) {
+      s = s || this._vzScale;
       if (s <= 1.001) return { x: 0, y: 0 };
-      const mx = Math.max(0, (this.videoWidth * (s - 1)) / 2);
-      const my = Math.max(0, (this.videoHeight * (s - 1)) / 2);
-      return {
-        x: Math.max(-mx, Math.min(mx, tx)),
-        y: Math.max(-my, Math.min(my, ty)),
-      };
+      const bw = Math.max(1, Number(this.videoWidth) || 1);
+      const bh = Math.max(1, Number(this.videoHeight) || 1);
+      // 帧未知先同步懒取一次（捏合开始前管线早已在播、caps 已协商）——否则首拍按洞尺寸兜底
+      // 钳、第二拍才按真帧收边=捏合中途画面跳一下（内嵌贴屏底洞 tuck 位移可达百余 px）
+      if (!this._vzFrameW && this.player && typeof this.player.getFrameSize === 'function') {
+        try {
+          const fs = this.player.getFrameSize();
+          if (fs && fs.w > 0 && fs.h > 0) { this._vzFrameW = fs.w; this._vzFrameH = fs.h; }
+        } catch (e) {}
+      }
+      const fw = this._vzFrameW || bw, fh = this._vzFrameH || bh;   // 取不到：洞尺寸兜底
+      // 与 vzApplyRect 同源：缩放洞（保亚像素）→ 内容 native 矩形（native 空间帧恒 (fw,fh)
+      // 直配 r.w/h，转置只存在于 css↔native 映射层）。基座 H=s=1 帧适配矩形（窄轴信箱），
+      // 内容 C=H·s（s≥1 ⟹ 每轴 C≥H，区间非空恒成立）：
+      const w = bw * s, h = bh * s;
+      const left0 = (Number(this.videoLeft) || 0) + (bw - w) / 2;
+      const top0 = (Number(this.videoTop) || 0) + (bh - h) / 2;
+      const g0 = this.vzLogicalToNative(Number(this.videoTop) || 0, Number(this.videoLeft) || 0, bw, bh);
+      const sg0 = Math.min(g0.w / fw, g0.h / fh);
+      const hw = fw * sg0, hh2 = fh * sg0;             // s=1 内容尺寸（横屏帧 y 轴信箱 ~150px）
+      const Hx = g0.x + (g0.w - hw) / 2, Hy = g0.y + (g0.h - hh2) / 2;
+      const r0 = this.vzLogicalToNative(top0, left0, w, h);
+      const sg = Math.min(r0.w / fw, r0.h / fh);
+      const cw = fw * sg, ch = fh * sg;                // 内容 native 尺寸（=hw·s/hh2·s，与当前位置同 σ）
+      const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      // ★1.21.33 盖基座行程（1.21.30 语义）：每轴 lo ∈ [H.hi−C, H.lo]，行程全长 = C−H =
+      //   H·(s−1)（区间端点=内容缘贴基座缘）；允许内容越屏（黑边露出=1.21.30 的边缘
+      //   慢半拍，主人定性行程优先）。★1.21.32 的「∧不出屏」夹逼在 C≈S 时行程趋零——撤。
+      const r = this.vzLogicalToNative(top0 + ty, left0 + tx, w, h);
+      const cx = r.x + (r.w - cw) / 2, cy = r.y + (r.h - ch) / 2;
+      const dxn = cl(cx, Hx + hw - cw, Hx) - cx;
+      const dyn = cl(cy, Hy + hh2 - ch, Hy) - cy;
+      if (!dxn && !dyn) return { x: tx, y: ty };
+      // native 位移回投 css（各模式 css→native 雅可比；独立页=转置 ny∝−left、nx∝+top）
+      let tx2 = tx, ty2 = ty;
+      if (this.embedded) {
+        const rot = Number(this.screenRotation) || 0;
+        const kx = Math.max(1e-6, (Number(this.nativeVideoWidth) || 1) / bh);
+        const ky = Math.max(1e-6, (Number(this.nativeVideoHeight) || 1) / bw);
+        if (rot === 90)      { tx2 += dyn / ky; ty2 -= dxn / kx; }
+        else if (rot === 270){ tx2 -= dyn / ky; ty2 += dxn / kx; }
+        else if (rot === 180){ tx2 -= dxn / kx; ty2 -= dyn / ky; }
+        else                 { tx2 += dxn / kx; ty2 += dyn / ky; }
+      } else {
+        tx2 -= dyn; ty2 += dxn;
+      }
+      return { x: tx2, y: ty2 };
     },
 
-    // 面板空间屏幕边界（render-rectangle 坐标系）。独立页=CRTC 480x960（pen 探针
+    // 面板空间屏幕边界（render-rectangle 坐标系）=CRTC 480x960（pen 探针
     // /sys/class/drm/card0-DSI-1/modes 定案；is960 布局的 108/244/266/472 实为面板
-    // 空间数字——108+266=374>266 逻辑屏高，只在 480 宽 CRTC 下自洽）；内嵌=按
-    // 旋转/偏移映射出的可达范围。
+    // 空间数字——108+266=374>266 逻辑屏高，只在 480 宽 CRTC 下自洽）。
+    // 内嵌与独立页共用同一个 kmssink/CRTC，边界同源——cfg.json 的 960x266 是逻辑
+    // 屏参数，直接拿来当面板边界会成 266 宽的假屏（1.21.26 坐标异常根因之二）。
     vzScreenBoundsNative() {
-      if (this.embedded) {
-        const rotation = Number(this.screenRotation) || 0;
-        const xoffset = Number(this.screenXOffset) || 0;
-        const yoffset = Number(this.screenYOffset) || 0;
-        if (rotation === 90 || rotation === 270)
-          return { x: yoffset, y: xoffset, w: Number(this.screenHeight) || 0, h: Number(this.screenWidth) || 0 };
-        return { x: xoffset, y: yoffset, w: Number(this.screenWidth) || 0, h: Number(this.screenHeight) || 0 };
-      }
       return { x: 0, y: 0, w: 480, h: 960 };
     },
 
-    // 把当前缩放态下发到 native（v2.0.31 混合缩放）：dst = 缩放矩形 ∩ 屏幕——跟手
-    // 长大、填满基础矩形两侧空地，但永不越屏（越屏 dst 被驱动收窄压扁，探针实锤）；
-    // 越出屏幕的缩放量由 setCrop 裁源补足。s=1 时 dst=基础矩形、零裁剪。
+    // 把当前缩放态下发到 native（★1.21.29 内容等比法）：dst = 内容矩形 ∩ 屏幕、
+    // crop = 可见段的等比原像——crop 与 dst 同源一个等比 σ，宽高比恒等。
+    // ★ 1.21.28 真机实锤（plane 探针 15:41 基准）：管线 kmssink force-aspect-ratio=true
+    //   会对 render-rectangle 里的源做二次宽高比适配——play 下发洞 266x673+107+287、
+    //   竖屏 360x640 帧，实显 crtc 265x471+107+388 = σ=0.739 信箱适配，四位全中。
+    //   旧算法 crop 按缩放洞逐轴独立取分数（各向异性），洞≠帧比例时 crop 比例≠dst 比例，
+    //   驱动二次适配按 min 轴收敛：画面几乎不长大、内容被裁——真机表现即「被裁剪为
+    //   画面原大小」。（LoliAPP 独立页 v2.0.31 之所以通过：洞 266x472≈0.563 与竖屏帧
+    //   同比例，错配从不显形；内嵌横条洞 0.395 对竖屏帧 0.5625 必炸。）
+    // 新法：内容矩形 = 整帧等比适配进缩放洞（居中，σ=min(r.w/fw, r.h/fh)），放大率
+    //   恒等于 s；可见 = 内容∩屏；crop = 可见在 σ 映射下的原像（可见⊆内容 ⟹ 原像⊆
+    //   整帧，免钳制）；dst 与 crop 比例恒等 ⟹ 驱动零再适配、零信箱残留。s=1 时
+    //   dst=基础内容适配矩形，与 play() 基准（驱动信箱后）视觉一致。
     // 旧 .so 无 setCrop 静默禁用；setRect 缺失时退化为纯裁剪（dst 恒定）。
-    // ★ v2.0.28 教训存档：kmssink render-rectangle 是 GstValueArray of gint，vararg
-    //   裸写=marshal 错配→VOP 死机；native 侧必须走类型化 overlay 接口。
+    // ★ LoliAPP v2.0.28 教训存档：kmssink render-rectangle 是 GstValueArray of gint，
+    //   vararg 裸写=marshal 错配→VOP 死机；native 侧必须走类型化 overlay 接口。
     vzApplyRect(force) {
       if (this.playerPageDestroyed || !this.player) return;
       if (typeof this.player.setCrop !== 'function') return;
@@ -1319,34 +1569,57 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       const bw = Math.max(1, Number(this.videoWidth) || 1);
       const bh = Math.max(1, Number(this.videoHeight) || 1);
       const s = this._vzScale;
-      const w = Math.max(1, Math.round(bw * s));
-      const h = Math.max(1, Math.round(bh * s));
-      const left = Math.round((Number(this.videoLeft) || 0) + (bw - w) / 2 + this._vzTx);
-      const top = Math.round((Number(this.videoTop) || 0) + (bh - h) / 2 + this._vzTy);
+      // ★1.21.31 全程保亚像素（与 vzClampXY 同源）：left/top/w/h 的取整余量会漏进可见段
+      //   与 crop 窗口尺寸（±1px 摆动=caps 重协商）；取整只发生在最终输出 vx/vy 与 L/T。
+      const w = bw * s, h = bh * s;
+      const left = (Number(this.videoLeft) || 0) + (bw - w) / 2 + this._vzTx;
+      const top = (Number(this.videoTop) || 0) + (bh - h) / 2 + this._vzTy;
       const r = this.vzLogicalToNative(top, left, w, h);   // 缩放大矩形（面板空间，含镜面）
       const sb = this.vzScreenBoundsNative();
       const fw = this._vzFrameW, fh = this._vzFrameH;
       if (!sb || sb.w <= 0 || sb.h <= 0 || r.w <= 0 || r.h <= 0) return;
-      // dst = 缩放矩形 ∩ 屏幕（漫游钳制保证基础视口恒在矩形内，交集非空）
-      const vx = Math.max(sb.x, r.x);
-      const vy = Math.max(sb.y, r.y);
-      const vx2 = Math.min(sb.x + sb.w, r.x + r.w);
-      const vy2 = Math.min(sb.y + sb.h, r.y + r.h);
-      if (vx2 - vx < 1 || vy2 - vy < 1) return;
-      // 裁剪窗口 = 屏上可见部分相对缩放矩形的位置 × 整帧（s=1 且基础矩形在屏内 →
-      // 零裁剪；镜面已编码在 r 的映射里，漫游方向自动正确）
-      const cx = (vx - r.x) / r.w * fw;
-      const cy = (vy - r.y) / r.h * fh;
-      const cw = (vx2 - vx) / r.w * fw;
-      const ch = (vy2 - vy) / r.h * fh;
-      // 取整后窗口可能±1px越帧界，钳回帧内（保证 L+窗口+R==fw 不扩帧）
-      const L = Math.max(0, Math.min(fw - 1, Math.round(cx)));
-      const T = Math.max(0, Math.min(fh - 1, Math.round(cy)));
-      const R = Math.max(0, Math.min(fw - 1, Math.round(fw - cx - cw)));
-      const B = Math.max(0, Math.min(fh - 1, Math.round(fh - cy - ch)));
+      // 内容矩形 = 整帧等比适配进缩放洞（居中，保留亚像素——取整会让 crop 比例漂移）
+      const sg = Math.min(r.w / fw, r.h / fh);           // 等比 σ：面板px/帧px
+      const cx = r.x + (r.w - fw * sg) / 2;
+      const cy = r.y + (r.h - fh * sg) / 2;
+      // dst = 内容 ∩ 屏幕（漫游钳制保证基础视口恒在内容内，交集非空；信箱黑边天然不进 dst）。
+      // ★1.21.31 可见段先按亚像素精确求出再取整 dst——旧法两边各自 max(sb, round(·))，
+      //   内侧边的取整余量被吃进尺寸，dst 宽高随亚像素滑动 ±1 摆动。
+      const exL = Math.max(sb.x, cx), exR = Math.min(sb.x + sb.w, cx + fw * sg);
+      const exT = Math.max(sb.y, cy), exB = Math.min(sb.y + sb.h, cy + fh * sg);
+      if (exR - exL < 1 || exB - exT < 1) return;
+      const vx = Math.round(exL), vy = Math.round(exT);
+      // ★1.21.32 dst 尺寸=跨度取整（同 winW/winH 手法）：两边各自取整相减会让尺寸随亚像素
+      //   位置 ±1 摆动（整幅在屏内滑时每拍 setRect 尺寸翻动）；跨度恒定 ⟹ 漫游中 rect 尺寸
+      //   纹丝不动，只有位置在走。
+      const vw = Math.round(exR - exL), vh = Math.round(exB - exT);
+      // crop = 可见段在 σ 映射下的原像。★1.21.31 窗口尺寸先取整定死（winW/winH 由亚像素
+      //   可见段长一次算出），位置边距吸收全部舍入。★1.21.33 盖基座行程下内容缘可越屏：
+      //   越屏段可见段长随漫游逐拍变=winW/winH 变=caps 重协商（1.21.30 的边缘慢半拍，主人
+      //   已定性接受换行程）；整幅在屏内的滑段 winW/winH 仍恒定（舍入余量全落 L/T 位置，
+      //   不再额外制造 ±1px 尺寸抖动）。旧法 L/R、T/B 四边各自 round 的 ±1 落尺寸问题
+      //   在恒定段仍由本手法消除。两轴同除一个 σ ⟹ 与 dst 比例恒等（±0.5px 级取整差）。
+      const winW = Math.round((exR - exL) / sg), winH = Math.round((exB - exT) / sg);
+      const L = Math.max(0, Math.min(fw - winW, Math.round((vx - cx) / sg)));
+      const T = Math.max(0, Math.min(fh - winH, Math.round((vy - cy) / sg)));
+      const R = fw - winW - L;
+      const B = fh - winH - T;
+      // 输出死区（★1.21.31 拆分 rect/crop 两本账）：整幅可见态漫游 crop 恒 0、只挪面——
+      // 不再每拍重发相同 setCrop（g_object_set 同值照样 notify，videocrop 可能白白重算）；
+      // rect 与 crop 各自与上次成功值比对，哪边没变就不触哪边。1.21.30 的八元组总死区
+      // 在「rect 变+crop 不变」时会把没变的 setCrop 也带上=每次漫游都惊动一次管线。
+      const rectKey = vx + ',' + vy + ',' + vw + ',' + vh;
+      const cropKey = L + ',' + T + ',' + R + ',' + B;
+      if (rectKey === this._vzLastRectKey && cropKey === this._vzLastCropKey) return;
       try {
-        if (typeof this.player.setRect === 'function') this.player.setRect(vx, vy, vx2 - vx, vy2 - vy);
-        this.player.setCrop(L, T, R, B);
+        if (rectKey !== this._vzLastRectKey) {
+          if (typeof this.player.setRect === 'function') this.player.setRect(vx, vy, vw, vh);
+          this._vzLastRectKey = rectKey;
+        }
+        if (cropKey !== this._vzLastCropKey) {
+          this.player.setCrop(L, T, R, B);
+          this._vzLastCropKey = cropKey;
+        }
       } catch (e) {}
     },
 
@@ -1374,7 +1647,22 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.vzPoolUpdate(event);
       const pts = this.vzPoolPoints();
       if (pts.length >= 2) {
-        this._vzPinch = { dist: Math.max(this.vzDist(pts[0], pts[1]), 10), scale: this._vzScale || 1 };
+        // ★1.21.30 中点锚定：记下捏合中点在缩放洞内的归一位置，捏合时该内容点钉在手指下
+        //   （旧法恒围洞中心放大=手指捏哪儿画面都往中心跑=「不跟手」；捏合中的平移同样跟手）
+        const bw = Math.max(1, Number(this.videoWidth) || 1);
+        const bh = Math.max(1, Number(this.videoHeight) || 1);
+        const s0 = this._vzScale || 1;
+        const mx0 = (pts[0].x + pts[1].x) / 2;
+        const my0 = (pts[0].y + pts[1].y) / 2;
+        const l0 = (Number(this.videoLeft) || 0) + (bw - bw * s0) / 2 + (this._vzTx || 0);
+        const t0 = (Number(this.videoTop) || 0) + (bh - bh * s0) / 2 + (this._vzTy || 0);
+        this._vzPinch = {
+          dist: Math.max(this.vzDist(pts[0], pts[1]), 10),
+          scale: s0,
+          ux: Math.max(0, Math.min(1, (mx0 - l0) / (bw * s0))),
+          uy: Math.max(0, Math.min(1, (my0 - t0) / (bh * s0))),
+          raw: null, sm: null,
+        };
         this._vzSingle = null;
         this._vzHasMoved = true;  // 双指落下即手势，抬起后补发的 click 不切控制栏
       } else if (pts.length === 1) {
@@ -1390,11 +1678,26 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       const pts = this.vzPoolPoints();
       if (this._vzPinch) {
         if (pts.length < 2) return;
+        const p = this._vzPinch;
         const dist = this.vzDist(pts[0], pts[1]);
-        let scale = (this._vzPinch.scale * dist) / this._vzPinch.dist;
-        scale = Math.max(VZ_SCALE_MIN, Math.min(scale, VZ_SCALE_MAX));
-        this._vzScale = Math.round(scale * 100) / 100;
-        const c = this.vzClampXY(this._vzTx || 0, this._vzTy || 0);
+        const raw = Math.max(VZ_SCALE_MIN, Math.min((p.scale * dist) / p.dist, VZ_SCALE_MAX));
+        p.raw = raw;
+        // ★1.21.30 EMA 平滑 + 0.02 级量化：真机 hyn_ts 整数坐标，双指各 ±1px 噪声经距离比放大
+        //   成 ±1-2% 尺度抖动（dist~150px 时 1px≈0.7%），1:1 传导=画面来回微缩放=「抽搐」
+        p.sm = p.sm == null ? raw : p.sm + (raw - p.sm) * 0.45;
+        let s = Math.round(p.sm * 50) / 50;
+        if (s < VZ_SCALE_MIN) s = VZ_SCALE_MIN;
+        if (s > VZ_SCALE_MAX) s = VZ_SCALE_MAX;
+        this._vzScale = s;
+        // 中点锚定：起始中点下的内容点保持在当前中点下（量化后 s 不变时 tx 只随中点走=平滑漫游）
+        const bw = Math.max(1, Number(this.videoWidth) || 1);
+        const bh = Math.max(1, Number(this.videoHeight) || 1);
+        const mx = (pts[0].x + pts[1].x) / 2;
+        const my = (pts[0].y + pts[1].y) / 2;
+        const c = this.vzClampXY(
+          mx - p.ux * bw * s - (Number(this.videoLeft) || 0) - (bw - bw * s) / 2,
+          my - p.uy * bh * s - (Number(this.videoTop) || 0) - (bh - bh * s) / 2,
+          s);
         this._vzTx = c.x;
         this._vzTy = c.y;
         this._vzHasMoved = true;
@@ -1418,6 +1721,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       const pts = this.vzPoolPoints();
       if (pts.length === 0) {
         if (this._vzPinch) {
+          // EMA 只用于过程帧：抬手对齐真值收口（≤1 拍滞后不吃进最终态）
+          if (this._vzPinch.raw != null) {
+            this._vzScale = Math.round(this._vzPinch.raw * 100) / 100;
+          }
           this._vzPinch = null;
           if ((this._vzScale || 1) < VZ_SNAP_SCALE) {
             this.vzResetZoom(true);  // 捏回接近原大：回弹 1x 并下发基础矩形
@@ -1456,6 +1763,14 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         this._vzTy = c.y;
         this.vzApplyRect(true);
       }
+    },
+
+    // ★ 内嵌模式宿主点击前问询（bilis .bili-ctrl-tap 的 click 转发链）：手势后的残留
+    //   click 吃掉不切控制栏。返回 true=吞掉。语义同 onScreenTap 的两道守卫。
+    shouldSuppressHostTap() {
+      if (this._vzHasMoved) { this._vzHasMoved = false; return true; }
+      if (this._vzSuppressUntil && Date.now() < this._vzSuppressUntil) return true;
+      return false;
     },
 
     goBack() {
@@ -1533,24 +1848,36 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.pageSwitching) return;
       this.pageSwitching = true;
       var body = { bvid: this.ctxBvid, page_index: idx, force_quality: 16 };
-      Fetch.fetch(this.getBiliApiBase() + '/bili/video/url', {
-        method: 'POST',
-        timeout: 15,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function (res) {
-        self.pageSwitching = false;
-        var url = '';
-        try {
-          var d = JSON.parse(self.bridgeFetchText(res));
-          if (d && d.code === 1 && d.data && d.data.play_url) url = d.data.play_url;
-        } catch (e) {}
-        if (!url) { self.notifyPageSwitchError(); return; }
-        targetPage.url = url;
-        self.applyPageSwitch(idx, targetPage);
-      }).catch(function () {
-        self.pageSwitching = false;
-        self.notifyPageSwitchError();
+      // v2 可用走 /lm/v2（探测带 60s 缓存），否则旧端点；v2 结果同样重包成旧信封
+      probeLmV2().then(function (v2ok) {
+        var pageReq = (v2ok && lmV2Has('stream'))
+          ? lmRequest('/video/bilibili/stream/' + self.ctxBvid, { query: { qn: 16, page_index: idx } })
+              .then(function (d) {
+                return { ok: true, status: 200, text: function () { return JSON.stringify({ code: 1, data: lmStreamToLegacy(d) }); } };
+              })
+              .catch(function (err) {
+                return { ok: true, status: 200, text: function () { return JSON.stringify({ code: 0, error: (err && err.message) || 'v2 请求失败' }); } };
+              })
+          : Fetch.fetch(self.getBiliApiBase() + '/bili/video/url', {
+              method: 'POST',
+              timeout: 15,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body)
+            });
+        pageReq.then(function (res) {
+          self.pageSwitching = false;
+          var url = '';
+          try {
+            var d = JSON.parse(self.bridgeFetchText(res));
+            if (d && d.code === 1 && d.data && d.data.play_url) url = d.data.play_url;
+          } catch (e) {}
+          if (!url) { self.notifyPageSwitchError(); return; }
+          targetPage.url = url;
+          self.applyPageSwitch(idx, targetPage);
+        }).catch(function () {
+          self.pageSwitching = false;
+          self.notifyPageSwitchError();
+        });
       });
     },
 
@@ -1623,6 +1950,18 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     togglePlay() {
       if (!this.player) return;
       if (this.showEndScreen) { this.replayVideo(); return; }
+      // ★ 蓝牙热插拔：管线音频设备已消失（蓝牙断开过）时直接 resume 会撞死设备报错，
+      //   改整管线重启保进度恢复播放（play 会按当前 sink 起管线）。
+      try {
+        var btPI = this.player.getInfo();
+        if (btPI && btPI.audio_device && btPI.audio_device.indexOf('bluealsa') >= 0
+            && btPI.sink_device && btPI.sink_device.indexOf('bluealsa') < 0) {
+          this._btSwapCount = 0;
+          this.restartPlayerWithState(this.currentDisplayTime, true);
+          this.isPlaying = true; this.scheduleHideControls(); this.emitControlState();
+          return;
+        }
+      } catch (eBt) {}
       if (this.isPlaying) { this.player.pause(); }
       else {
         if (this.videoEnded || this.currentTime >= this.totalDuration - 1000) { this.player.seek(0); this.resetDanmakuState(); this.videoEnded = false; }
@@ -1773,9 +2112,19 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.activeDanmakus.push(entry);
     },
 
-    cleanup() {
+    // v1.21.78 引擎 owns 的 B 站后台听在播（desktop_player_state 有 bili 非 pageOwn 活动态）
+    engineBiliBgActive() {
+      try {
+        var M = require('bridge');
+        var db = (M && (M.Datas || M.Dbase)) || M;
+        if (!db || typeof db.read !== 'function') return false;
+        var st = db.read('desktop_player_state');
+        var np = st && st.nowPlaying;
+        return !!(np && np.platform === 'bili' && !np.pageOwn && (st.playing || st.paused));
+      } catch (e) { return false; }
+    },
+    cleanup(keepNativeAudio) {
       if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }  // ★ 取消未触发的原生初始化
-      if (this._vzApplyTimer) { clearTimeout(this._vzApplyTimer); this._vzApplyTimer = null; }  // ★ 手势尾随冲刷不再触碰已停管线
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
@@ -1783,7 +2132,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
       if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);  // ★ 新增
       if (this.danmakuTimer) clearInterval(this.danmakuTimer);
-      if (this.player) { try { this.player.stop(); } catch(e) {} }
+      if (this._vzApplyTimer) { clearTimeout(this._vzApplyTimer); this._vzApplyTimer = null; }  // 缩放节流尾随冲刷句柄
+      if (this.player && !keepNativeAudio) { try { this.player.stop(); } catch(e) {} }
     }
   },
 

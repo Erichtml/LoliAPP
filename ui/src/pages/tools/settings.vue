@@ -616,6 +616,24 @@
           </div>
         </div>
 
+        <!-- ================= 9. 会员 ================= -->
+        <div v-if="activeNav === 9" class="page">
+          <text class="section-title" style="margin-top: 20px;">会员套餐</text>
+          <div v-for="(p, i) in memberPlans" :key="'mp' + i" class="card" style="margin-bottom: 12px;">
+            <div class="item" style="align-items: flex-start;">
+              <div class="item-body">
+                <div style="flex-direction: row; align-items: center;">
+                  <text class="item-title" :style="{ color: p.color }">{{ p.name }}</text>
+                  <text class="mp-price">{{ p.price }}</text>
+                </div>
+                <text class="item-subtitle" style="margin-top: 6px;">{{ p.tag }}</text>
+                <text class="mp-desc">{{ p.desc }}</text>
+              </div>
+            </div>
+          </div>
+          <text class="mp-note">开通方式见「赞助 & 权益」页；权益以服务器实际开通为准。</text>
+        </div>
+
       </div>
     </scroller>
 
@@ -691,7 +709,16 @@ export default {
         { id: 4, label: '数据管理', sub: '本地存储与缓存', icon: require('./src/res/imgs/files.png'), bg: '#FF2D55' },
         { id: 5, label: '偏好设置', sub: '设备兼容性与个性化', icon: require('./src/res/imgs/settings.png'), bg: '#5856D6' },
         { id: 8, label: '赞助 & 权益', sub: '充值砂糖 · 权益说明', icon: require('../../res/svg/charging.png'), bg: '#FF6B00' },
+        { id: 9, label: '会员', sub: '套餐与权益', icon: require('./src/res/imgs/vip.png'), bg: '#FFD24A' },
         { id: 7, label: '鸣谢', sub: '致谢名单', icon: require('./src/res/imgs/thinks.png'), bg: '#FF9500' }
+      ],
+
+      // ===== 会员套餐（2.0.89）=====
+      memberPlans: [
+        { name: 'Lite Plan', price: '3r/m', color: '#9aa0a6', tag: '维持服务器成本', desc: '可看 B 站、搜索视频' },
+        { name: 'Plus Plan', price: '7r/m', color: '#4CD964', tag: '维持服务器成本', desc: '可看 B 站、搜索视频、登录和使用音乐' },
+        { name: 'Pro Plan', price: '15r/m', color: '#5856D6', tag: '维持服务器成本', desc: 'B 站完整功能、音乐完整功能（支持会员歌曲）、小说' },
+        { name: 'Max Plan', price: '30r/m', color: '#FFD24A', tag: '助力开发维护', desc: 'Pro 完整权益、鸣谢榜、笔上 AI 无限搜题、用户可指定功能优化' }
       ],
 
       // ===== 系统状态数据 =====
@@ -2844,5 +2871,21 @@ export default {
   border-radius: 26px;
   margin-bottom: 10px;
   object-fit: cover;
+}
+/* ===== 会员套餐（2.0.89）===== */
+.mp-price {
+  margin-left: 8px;
+  font-size: 14px;
+  color: #ffd24a;
+}
+.mp-desc {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #c7c9c8;
+}
+.mp-note {
+  margin: 10px 4px 20px;
+  font-size: 11px;
+  color: #8e918f;
 }
 </style>
