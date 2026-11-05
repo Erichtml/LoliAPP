@@ -657,7 +657,7 @@
               </div>
             </div>
           </div>
-          <text class="mp-note">1 元 = 100 g 砂糖；兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同一套餐 15 秒内重复点击不会重复扣费。</text>
+          <text class="mp-note">1 元 = 100 g 砂糖；兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同套餐续费累加天数，切换套餐则从当天重新起算 30 天（原剩余不保留）；同一套餐 15 秒内重复点击不会重复扣费。</text>
         </div>
 
       </div>
@@ -1669,8 +1669,20 @@ export default {
         return;
       }
       // 二次确认（扣真钱，必须明确点头）；1 元 = 100 g 砂糖
+      // 换套餐服务端会从当前时间重新起算 30 天（原套餐剩余不保留），这里必须提前讲清
+      var oldPlan = (this.memberState && this.memberState.active) ? this.memberState.plan : '';
+      var switching = !!oldPlan && oldPlan !== plan;
+      var tail = '会员有效期增加 30 天。';
+      if (switching) {
+        var oldName = oldPlan;
+        for (var j = 0; j < this.memberPlans.length; j++) {
+          if (this.memberPlans[j].plan === oldPlan) { oldName = this.memberPlans[j].name; break; }
+        }
+        var left = Math.max(0, Math.ceil((parseInt(this.memberState.expire || 0, 10) - Math.floor(Date.now() / 1000)) / 86400));
+        tail = '将从 ' + oldName + ' 切换（剩余约 ' + left + ' 天不保留），新套餐从今天起 30 天。';
+      }
       this.memberPendingPlan = plan;
-      this.memberPendingText = '将从砂糖余额扣除 ' + (info.yuan * 100) + ' g（' + info.yuan + ' 元），会员有效期增加 30 天。';
+      this.memberPendingText = '将从砂糖余额扣除 ' + (info.yuan * 100) + ' g（' + info.yuan + ' 元），' + tail;
       this.showMemberConfirm = true;
     },
 
