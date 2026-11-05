@@ -11,6 +11,23 @@ const SPELL_DICT_PATH = '/userdisk/loli/spell_dict.txt'
 const SPELL_DICT_TMP = SPELL_DICT_PATH + '.tmp'
 const SPELL_DICT_MIN_BYTES = 1024
 
+// 应用级前后台广播（v2.0.88）：页面在后台不可见时绝不能继续做响应式渲染——
+// rccws 流式输出每 300ms 一次的整页 diff 会把设备拖到 1 帧（挂后台打游戏时）。
+// app.js 的 onShow/onHide 是唯一能吃到「整个应用切后台」的地方（页面 onHide
+// 只管页面栈），这里写全局标记 + 调注册钩子，页面各自决定降级策略。
+function notifyAppVisibility(visible) {
+  try {
+    globalThis.__loliAppFg = visible === true
+    const hooks = globalThis.__loliAppFgHooks
+    if (!hooks || !hooks.length) return
+    for (let i = 0; i < hooks.length; i++) {
+      try { hooks[i](visible === true) } catch (err) {}
+    }
+  } catch (err) {}
+}
+
+try { globalThis.__loliAppFg = true } catch (err) {}
+
 function pickBridgeModule(name) {
   let bridge = null
   try { bridge = require('bridge') } catch (err) {}
@@ -191,6 +208,7 @@ class App extends $falcon.App {
    */
   onShow() {
     super.onShow()
+    notifyAppVisibility(true)
   }
 
   /**
@@ -198,6 +216,7 @@ class App extends $falcon.App {
    */
   onHide() {
     super.onHide()
+    notifyAppVisibility(false)
   }
 
   /**

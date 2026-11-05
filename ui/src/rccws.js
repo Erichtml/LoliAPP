@@ -1255,11 +1255,15 @@ export const rccBgMixin = {
         }
       } else if (payload.action === 'fg_opened') {
         this._rcFgActive = true;
+        // 会话状态所有权交给页面：丢掉引擎缓存，页面写盘后引擎下次从哪里读
+        this._invalidateRccwsSessMem();
         this.clearRccwsDesktopMessages();
         this._pushRccwsStateToFg();
       } else if (payload.action === 'fg_closed') {
         this._rcFgActive = false;
         this._rcFgActiveSid = ''; // 前台关了：回到「所有会话事件都推」的后台模式
+        // 页面退出前刚把它的 rcSessState 写进盘：失效缓存，独守时重读页面版本
+        this._invalidateRccwsSessMem();
       } else if (payload.action === 'set_active') {
         // 前台正在查看的会话：该会话的帧只转发不推通知，其他会话照推
         this._rcFgActiveSid = rcString(d.sid);
@@ -1279,29 +1283,49 @@ export const rccBgMixin = {
     // ===== 每会话状态（会话列表「运行中 / 未读」标记，本地持久化）=====
     // chaty 的 chatList 同款思路：后台引擎独守时维护，前台页打开时读取展示
     _readRccwsSessState: function () {
+      // ★ v2.0.88：进程内缓存。旧实现每帧都 $rcBgDbase.read()——Datas.read 虽然
+      // 内存有缓存，但每次都要 BSON→JSValue 全量反序列化一份新对象；流式时
+      // delta/thinking 每帧一次，后台挂机打游戏直接把设备拖到 1 帧甚至死机。
+      // 缓存只在页面开/关、后台连接启停这几个边沿失效（见 _invalidateRccwsSessMem），
+      // 与页面侧「rcSessState 内存态 + 去抖落盘」同构。
+      if (this._rcSessMem) return this._rcSessMem;
       var st = {};
       try { st = this.$rcBgDbase.read(RCCWS_SESS_STATE_KEY) || {}; } catch (e) {}
-      return (st && typeof st === 'object' && !Array.isArray(st)) ? st : {};
+      if (!st || typeof st !== 'object' || Array.isArray(st)) st = {};
+      this._rcSessMem = st;
+      return st;
+    },
+    _invalidateRccwsSessMem: function () {
+      this._rcSessMem = null;
     },
     _writeRccwsSessState: function (st) {
       if (!this.$rcBgDbase) return;
+      this._rcSessMem = st;
       try { this.$rcBgDbase.write(RCCWS_SESS_STATE_KEY, st); } catch (e) {}
     },
     _markRccwsSess: function (sid, patch, bumpUnread) {
       if (!sid) return;
       var st = this._readRccwsSessState();
-      var e = st[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
-      var before = Object.assign({}, e);
-      if (patch && patch.running !== undefined) e.running = patch.running === true;
-      if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
-      if (patch && patch.remark !== undefined) e.remark = rcString(patch.remark);
-      if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1;
-      // 等价短路：非当前会话流式帧每帧 patch {running:true}，没变化就不写盘
-      // （原来 = 每帧一次全量读盘+写盘，键盘从别的应用拉起时的卡顿源之一）
+      var e = st[sid];
+      if (!e) { e = { running: false, unread: 0, lastText: '', lastTime: 0 }; st[sid] = e; }
+      // 逐字段比较（不再 Object.assign 整份拷贝）：流式期这条路径每帧都走，
+      // 只做基本类型比较，状态没变就直接返回——不读盘、不分配对象、不写盘。
       var ch = false;
-      for (var mk in e) { if (e[mk] !== before[mk]) { ch = true; break; } }
+      if (patch && patch.running !== undefined) {
+        var run = patch.running === true;
+        if (e.running !== run) { e.running = run; ch = true; }
+      }
+      if (patch && patch.lastText !== undefined) {
+        var lt = patch.lastText;
+        if (e.lastText !== lt) { e.lastText = lt; ch = true; }
+        e.lastTime = Date.now();
+      }
+      if (patch && patch.remark !== undefined) {
+        var rk = rcString(patch.remark);
+        if (e.remark !== rk) { e.remark = rk; ch = true; }
+      }
+      if (bumpUnread) { e.unread = (parseInt(e.unread, 10) || 0) + 1; ch = true; }
       if (!ch) return;
-      st[sid] = e;
       this._writeRccwsSessState(st);
     },
 
@@ -1321,6 +1345,7 @@ export const rccBgMixin = {
         return;
       }
       this.stopRccwsBackground(false);
+      this._invalidateRccwsSessMem(); // 新连接重新读一次盘上的会话状态
 
       var config = {};
       try { config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {}; } catch (e) {}
@@ -1590,13 +1615,20 @@ export const rccBgMixin = {
         return;
       }
       var bgSid = rcString(frame.session_id);
+      // 流式增量帧：内容零记录（正文由 cc_msg/final 权威封口），只把会话标成
+      // 「运行中」。状态已缓存后这是纯内存比较，不碰记录器、不读盘、不分配——
+      // 后台挂机打游戏时的高频帧就走到这里为止（v2.0.88）。
+      if (type === 'delta' || type === 'thinking') {
+        this._markRccwsSess(bgSid, { running: true });
+        return;
+      }
       if (this._rcLiveRec && bgSid && this.$rcBgDbase) {
         rcLiveRecordFrame(this.$rcBgDbase, this._rcLiveRec, bgSid, type, frame);
         rcLiveRecordAux(this.$rcBgDbase, type, frame);
       }
       // 任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
-      if (type === 'delta' || type === 'tool_activity' || type === 'thinking' || type === 'cc_msg') {
-        this._markRccwsSess(rcString(frame.session_id), { running: true });
+      if (type === 'tool_activity' || type === 'cc_msg') {
+        this._markRccwsSess(bgSid, { running: true });
         return;
       }
       if (type === 'final') {

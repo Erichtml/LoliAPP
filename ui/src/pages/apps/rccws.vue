@@ -717,6 +717,22 @@ export default {
   mounted: function () {
     try { this.rcModal = weex.requireModule('modal'); } catch (e) {}
     var self = this;
+    // 应用级前后台：整个 App 被切到后台（打游戏/切别的应用）时页面收不到
+    // 页面栈 onHide，只有 app.js 的 App.onHide 会触发。注册全局钩子后，后台
+    // 期间流式帧只记账不渲染，回前台再一次性从本地仓恢复（v2.0.88）。
+    this._rcAppHidden = false;
+    this._rcHiddenTail = '';
+    this._rcHiddenDirty = false;
+    this._rcFgHook = function (visible) { try { self._onAppVisibility(visible); } catch (e) {} };
+    try {
+      if (typeof globalThis !== 'undefined') {
+        if (!globalThis.__loliAppFgHooks) globalThis.__loliAppFgHooks = [];
+        globalThis.__loliAppFgHooks.push(this._rcFgHook);
+        if (globalThis.__loliAppFg === undefined) globalThis.__loliAppFg = true;
+        // 挂载瞬间应用就在后台（极少见）：直接进入降级态
+        if (globalThis.__loliAppFg === false) this._rcAppHidden = true;
+      }
+    } catch (e) {}
     var initialize = function (attempt) {
       if (self._rccwsBridgeReady) return;
       var M = null;
@@ -751,6 +767,15 @@ export default {
     setTimeout(function () { initialize(0); }, 300);
   },
   beforeDestroy: function () {
+    // 摘掉应用级前后台钩子（全局数组，不摘会攒住整页实例）
+    try {
+      var fgHooks = (typeof globalThis !== 'undefined') ? globalThis.__loliAppFgHooks : null;
+      if (fgHooks && this._rcFgHook) {
+        var fgIx = fgHooks.indexOf(this._rcFgHook);
+        if (fgIx >= 0) fgHooks.splice(fgIx, 1);
+      }
+      this._rcFgHook = null;
+    } catch (e) {}
     if (this._splashTimer) { clearInterval(this._splashTimer); this._splashTimer = null; }
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
     // 一次性选图/选文件监听：页没等到回传就退掉时不能留给全局总线
@@ -2096,8 +2121,86 @@ export default {
         : '后台模式已关闭');
     },
 
+    // ===== 应用级前后台降级（v2.0.88）=====
+    // 后台不可见时，任何 this.xxx 的响应式赋值都会触发整页 diff；长会话 + 流式
+    // 300ms 冲刷在老设备上足以把前台游戏打到 1 帧。这里在后台只做两件事：
+    //   1) 内容帧走实时记录器落本地仓（delta 只进普通字符串，不碰响应式数据）
+    //   2) 记住「有变化」，回前台从本地仓一次性重建消息区
+    // 非后台模式（页面自己持连接）与后台模式（引擎转发）都走这一条。
+    _onAppVisibility: function (visible) {
+      if (visible === false) {
+        if (this._rcAppHidden) return;
+        this._rcAppHidden = true;
+        this._rcHiddenTail = '';
+        this._rcHiddenDirty = false;
+        // 退后台前把已缓冲正文并入消息模型并上屏一次，之后不再渲染
+        try { this._flushDeltaNow(); } catch (e) {}
+        if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
+        try { this.saveLocalMessages(); } catch (e) {}
+        return;
+      }
+      if (!this._rcAppHidden) return;
+      this._rcAppHidden = false;
+      var tail = this._rcHiddenTail || '';
+      this._rcHiddenTail = '';
+      var dirty = this._rcHiddenDirty;
+      this._rcHiddenDirty = false;
+      if (!dirty && !tail) return;
+      // 消息区从本地仓重建：后台期间的内容都由记录器落了盘（含 final 全文）
+      this.streamingMsg = null;
+      this._rcLiveInit();
+      try { rcLiveFlush(this._rcLive, this.$rccwsDbase, this.rcSessionId); } catch (e) {}
+      var loaded = false;
+      try { loaded = this.loadLocalMessages(this.rcSessionId); } catch (e) {}
+      if (tail) {
+        var last = this.msgs.length ? this.msgs[this.msgs.length - 1] : null;
+        if (last && last.role === 'cc' && last.state === 'streaming') {
+          last.text = rcString(last.text) + tail;
+          last._dirty = true;
+          this.streamingMsg = last;
+        } else {
+          this.streamingMsg = this.pushMsg('cc', { text: tail, state: 'streaming', meta: '' });
+        }
+      } else {
+        var last2 = this.msgs.length ? this.msgs[this.msgs.length - 1] : null;
+        if (last2 && last2.role === 'cc' && last2.state === 'streaming') this.streamingMsg = last2;
+      }
+      var se = this.rcSessState && this.rcSessState[this.rcSessionId];
+      this.turnRunning = !!(se && se.running);
+      if (loaded) { try { this.scrollBottom(); } catch (e) {} }
+    },
+    _handleRccwsFrameHidden: function (frame) {
+      var type = rcString(frame.post_type);
+      var sid = rcString(frame.session_id) || this.rcSessionId;
+      var cur = !!sid && sid === this.rcSessionId;
+      if (type === 'delta') {
+        // 纯字符串累加（非响应式字段）：回前台时补拼到流式块尾部
+        if (cur) this._rcHiddenTail = (this._rcHiddenTail || '') + rcString(frame.text);
+        return;
+      }
+      if (type === 'thinking' || type === 'pong') return;
+      // 卡西帧频次低且有自己的流水对表，照常处理（会渲染，但不随 token 刷）
+      if (type.slice(0, 3) === 'kx_') { try { this.onKxFrame(frame); } catch (e) {} return; }
+      if (!sid) return;
+      this._rcHiddenDirty = true;
+      if (cur) {
+        // 权威边界：cc_msg/final/user_msg/ask/中断 之后的文本以服务端全文为准，
+        // 之前的增量尾巴一律作废（否则回前台会重复拼接）
+        if (type === 'cc_msg' || type === 'final' || type === 'user_msg' ||
+            type === 'ask' || type === 'turn_aborted') {
+          this._rcHiddenTail = '';
+        }
+      }
+      if (type === 'final') { try { this.penShMaybeRun(frame, 'page'); } catch (e) {} }
+      this._rcLiveInit();
+      try { rcLiveRecordFrame(this.$rccwsDbase, this._rcLive, sid, type, frame); } catch (e) {}
+      try { rcLiveRecordAux(this.$rccwsDbase, type, frame); } catch (e) {}
+    },
+
     // ===== 帧处理（协议分发）=====
     handleRccwsFrame: function (frame) {
+      // 应用在后台：只记账不上屏（见 _onAppVisibility 注释）
+      if (this._rcAppHidden) { this._handleRccwsFrameHidden(frame); return; }
       var type = rcString(frame.post_type);
       var sid = rcString(frame.session_id);
       if (sid && this.rcSessionId && sid !== this.rcSessionId) {
