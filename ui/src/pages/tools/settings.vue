@@ -657,7 +657,7 @@
               </div>
             </div>
           </div>
-          <text class="mp-note">兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同一套餐 15 秒内重复点击不会重复扣费。</text>
+          <text class="mp-note">1 元 = 100 g 砂糖；兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同一套餐 15 秒内重复点击不会重复扣费。</text>
         </div>
 
       </div>
@@ -950,7 +950,8 @@ export default {
       var m = this.memberState || {};
       if (!this.isLoggedIn) return '未登录';
       var v = (typeof m.money === 'number') ? m.money : parseFloat(m.money || 0);
-      return (isNaN(v) ? 0 : v) + ' 元';
+      if (isNaN(v)) v = 0;
+      return v + ' g（' + (Math.round(v) / 100) + ' 元）';
     },
     memberExpireText() {
       var ts = parseInt((this.memberState || {}).expire || 0, 10);
@@ -1667,9 +1668,9 @@ export default {
         this.log('网络模块不可用，无法兑换', '#FF3B30');
         return;
       }
-      // 二次确认（扣真钱，必须明确点头）
+      // 二次确认（扣真钱，必须明确点头）；1 元 = 100 g 砂糖
       this.memberPendingPlan = plan;
-      this.memberPendingText = '将从砂糖余额扣除 ' + info.yuan + ' 元，会员有效期增加 30 天。';
+      this.memberPendingText = '将从砂糖余额扣除 ' + (info.yuan * 100) + ' g（' + info.yuan + ' 元），会员有效期增加 30 天。';
       this.showMemberConfirm = true;
     },
 
