@@ -85,7 +85,7 @@
             <div class="cc-body">
               <div class="md-wrap">
                 <template v-for="(blk, bi) in mdBlocksOf(e)">
-                  <div v-if="blk.type === 'line'" :key="'kb' + bi"
+                  <div v-if="blk.type === 'line'" :key="'kb' + blk.k"
                        :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
                        :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''">
                     <text v-if="blk.prefix" :class="['md-' + blk.variant, 'md-prefix']">{{ blk.prefix }}</text>
@@ -93,12 +93,12 @@
                           :class="['md-' + blk.variant, segCls(seg)]"
                           @click="onMdSegClick(seg, $event)">{{ seg.text }}</text>
                   </div>
-                  <div v-else-if="blk.type === 'code'" :key="'kc' + bi" class="md-codeblock"
+                  <div v-else-if="blk.type === 'code'" :key="'kc' + blk.k" class="md-codeblock"
                        @click="openMsgMenu(blk.text, $event)">
                     <text class="md-codeblock-txt">{{ blk.text }}</text>
                   </div>
-                  <div v-else-if="blk.type === 'hr'" :key="'kh' + bi" class="md-hr"></div>
-                  <div v-else-if="blk.type === 'spacer'" :key="'ksp' + bi" class="md-spacer"></div>
+                  <div v-else-if="blk.type === 'hr'" :key="'kh' + blk.k" class="md-hr"></div>
+                  <div v-else-if="blk.type === 'spacer'" :key="'ksp' + blk.k" class="md-spacer"></div>
                 </template>
               </div>
               <text v-if="e.tok" class="cc-meta">≈ {{ fmtTokens(e.tok) }} tokens</text>
@@ -170,7 +170,7 @@
             <div class="cc-body">
               <div v-if="m.text" class="md-wrap">
                 <template v-for="(blk, bi) in mdBlocksOf(m)">
-                  <div v-if="blk.type === 'line'" :key="'b' + bi"
+                  <div v-if="blk.type === 'line'" :key="'b' + blk.k"
                        :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
                        :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''"
                        @click="onMdLineTap(m, blk)">
@@ -179,12 +179,12 @@
                           :class="['md-' + blk.variant, segCls(seg)]"
                           @click="onMdSegClick(seg, $event)">{{ seg.text }}</text>
                   </div>
-                  <div v-else-if="blk.type === 'code'" :key="'c' + bi" class="md-codeblock"
+                  <div v-else-if="blk.type === 'code'" :key="'c' + blk.k" class="md-codeblock"
                        @click="openMsgMenu(blk.text, $event)">
                     <text class="md-codeblock-txt">{{ blk.text }}</text>
                   </div>
-                  <div v-else-if="blk.type === 'hr'" :key="'h' + bi" class="md-hr"></div>
-                  <div v-else-if="blk.type === 'spacer'" :key="'sp' + bi" class="md-spacer"></div>
+                  <div v-else-if="blk.type === 'hr'" :key="'h' + blk.k" class="md-hr"></div>
+                  <div v-else-if="blk.type === 'spacer'" :key="'sp' + blk.k" class="md-spacer"></div>
                 </template>
               </div>
               <!-- 思考态：● 思考中 · N tokens -->
@@ -554,6 +554,26 @@ import { rckxMixin } from '../../rckx.js';
 import { openKeyboard } from '../../res/base.js';
 
 let msgSeq = 0;
+
+// ===== 流式渲染预算（v2.0.87）=====
+// 主人报「流式一跑起来整机卡死」：长回复每次冲刷都全文 split+逐行正则+重建
+// 全部 md 块，回复越长单次越贵（QuickJS 单线程，O(n²) 累计）；代码块更是
+// 一个 text 节点塞几千字，每次冲刷都整块重排。这里给流式解析/渲染加上硬预算，
+// 让每次冲刷的成本与回复总长解耦：
+//   RC_MD_STREAM_WINDOW  —— 流式只解析尾部这么多字符（换行对齐、续围栏）
+//   RC_MD_STREAM_BLOCKS  —— 流式最多渲染这么多块
+//   RC_MD_BLOCK_CHARS    —— 单块（尤其代码块）最多渲染这么多字，超出只出尾部
+const RC_MD_STREAM_WINDOW = 4000;
+const RC_MD_STREAM_BLOCKS = 40;
+const RC_MD_BLOCK_CHARS = 2400;
+const RC_MD_SEG_RE = /\*\*([^\n]+?)\*\*|\*([^\n]+?)\*|`([^`\n]+?)`|\[([^\]]+)\]\(([^)]+)\)/g;
+
+// 前缀里 ``` 出现奇数次 = 尾部窗口起始处仍在代码块内
+function rcUnclosedFence(str) {
+  var n = 0, i = -1;
+  while ((i = str.indexOf('```', i + 1)) >= 0) n++;
+  return (n % 2) === 1;
+}
 
 export default {
   name: 'rccws',
@@ -1071,7 +1091,10 @@ export default {
     rcMdSegments: function (text) {
       var source = String(text || '');
       var parts = [];
-      var regex = /\*\*([^\n]+?)\*\*|\*([^\n]+?)\*|`([^`\n]+?)`|\[([^\]]+)\]\(([^)]+)\)/g;
+      // 正则提为模块常量：原来每行都新建一个 RegExp（流式长回复每冲刷
+      // 几百行 = 几百次正则编译，QuickJS 上很贵）
+      var regex = RC_MD_SEG_RE;
+      regex.lastIndex = 0;
       var last = 0, m;
       while ((m = regex.exec(source))) {
         if (m.index > last) parts.push({ type: 'text', text: source.slice(last, m.index) });
@@ -1085,10 +1108,11 @@ export default {
       if (!parts.length) parts.push({ type: 'text', text: source });
       return parts;
     },
-    rcMdLine: function (variant, text, prefix, indent) {
-      return { type: 'line', variant: variant, prefix: prefix || '', indent: indent || 0, segments: this.rcMdSegments(text) };
+    rcMdLine: function (variant, text, prefix, indent, k) {
+      return { type: 'line', variant: variant, prefix: prefix || '', indent: indent || 0, k: k, segments: this.rcMdSegments(text) };
     },
-    rcMdBlocks: function (text, streaming) {
+    rcMdBlocks: function (text, streaming, keyBase) {
+      var base = keyBase || 0;
       var source = String(text || '');
       if (streaming) source += ' ▌';
       source = source.replace(/\r\n/g, '\n');
@@ -1100,28 +1124,59 @@ export default {
         var fence = line.match(/^\s*```(.*)$/);
         if (fence) {
           if (!inCode) { inCode = true; codeBuf = []; }
-          else { blocks.push({ type: 'code', text: codeBuf.join('\n') }); inCode = false; }
+          else {
+            if (codeBuf.length) blocks.push({ type: 'code', text: codeBuf.join('\n'), k: base + i });
+            inCode = false;
+          }
           continue;
         }
         if (inCode) { codeBuf.push(line); continue; }
         var trimmed = line.trim();
         if (!trimmed) {
-          if (blocks.length && blocks[blocks.length - 1].type !== 'spacer') blocks.push({ type: 'spacer' });
+          if (blocks.length && blocks[blocks.length - 1].type !== 'spacer') blocks.push({ type: 'spacer', k: base + i });
           continue;
         }
-        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push({ type: 'hr' }); continue; }
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push({ type: 'hr', k: base + i }); continue; }
         var h = trimmed.match(/^(#{1,6})\s+(.+)$/);
-        if (h) { var lv = h[1].length > 3 ? 3 : h[1].length; blocks.push(this.rcMdLine('heading' + lv, h[2], '', 0)); continue; }
+        if (h) { var lv = h[1].length > 3 ? 3 : h[1].length; blocks.push(this.rcMdLine('heading' + lv, h[2], '', 0, base + i)); continue; }
         var q = line.match(/^\s*>\s?(.*)$/);
-        if (q) { blocks.push(this.rcMdLine('quote', q[1], '', Math.floor((line.length - line.replace(/^\s+/, '').length) / 2))); continue; }
+        if (q) { blocks.push(this.rcMdLine('quote', q[1], '', Math.floor((line.length - line.replace(/^\s+/, '').length) / 2), base + i)); continue; }
         var ul = line.match(/^(\s*)[-*+]\s+(.+)$/);
-        if (ul) { blocks.push(this.rcMdLine('list', ul[2], '• ', Math.floor(ul[1].length / 2))); continue; }
+        if (ul) { blocks.push(this.rcMdLine('list', ul[2], '• ', Math.floor(ul[1].length / 2), base + i)); continue; }
         var ol = line.match(/^(\s*)(\d+)[.、]\s+(.+)$/);
-        if (ol) { blocks.push(this.rcMdLine('list', ol[3], ol[2] + '. ', Math.floor(ol[1].length / 2))); continue; }
-        blocks.push(this.rcMdLine('paragraph', line, '', 0));
+        if (ol) { blocks.push(this.rcMdLine('list', ol[3], ol[2] + '. ', Math.floor(ol[1].length / 2), base + i)); continue; }
+        blocks.push(this.rcMdLine('paragraph', line, '', 0, base + i));
       }
-      if (inCode && codeBuf.length) blocks.push({ type: 'code', text: codeBuf.join('\n') });
+      if (inCode && codeBuf.length) blocks.push({ type: 'code', text: codeBuf.join('\n'), k: base + lines.length });
       return blocks;
+    },
+    // 流式块裁剪：块数上限 + 单块字符上限。代码块可能一次几千字，Weex 单个
+    // text 节点每次冲刷都要重排版——只留尾部，其余用省略行顶替
+    _trimStreamBlocks: function (blocks, from, total) {
+      var out = [];
+      var chars = 0;
+      for (var i = blocks.length - 1; i >= from; i--) {
+        var b = blocks[i];
+        var n = b.type === 'code' ? (b.text || '').length : 0;
+        if (n > RC_MD_BLOCK_CHARS && !b.__trimmed) {
+          var tail = b.text.slice(-RC_MD_BLOCK_CHARS);
+          var omitted = b.text.length - RC_MD_BLOCK_CHARS;
+          b = { type: 'code', text: '…（前方 ' + omitted + ' 字已省略）\n' + tail, k: b.k, __trimmed: true };
+          n = b.text.length;
+        }
+        if (out.length > 0 && chars + n > RC_MD_STREAM_WINDOW) break;
+        out.unshift(b);
+        chars += n;
+        if (out.length >= RC_MD_STREAM_BLOCKS) break;
+      }
+      if (out.length < blocks.length - from || total > 0) {
+        var hidden = (blocks.length - from) - out.length;
+        out.unshift({ type: 'line', variant: 'more', prefix: '', indent: 0, k: 'more',
+          segments: [{ type: 'text', text: total > 0
+            ? '▲ 前方约 ' + total + ' 行生成中，完成后显示全文'
+            : '▲ 前方 ' + hidden + ' 块生成中，完成后显示全文' }] });
+      }
+      return out;
     },
     mdBlocksOf: function (m) {
       var streaming = m.state === 'streaming';
@@ -1130,17 +1185,36 @@ export default {
       var raw = m.text || '';
       var ref = raw.length + '|' + (streaming ? 's' : 'd') + '|' + raw.slice(-12);
       if (m.__mdRef === ref && m.__mdBlocks) return m.__mdBlocks;
-      var blocks = this.rcMdBlocks(m.text, streaming);
-      // 块数上限（DOM>100 即卡铁律）：流式中 60、已完成 200——超长回复
-      // （最后一轮总结不折叠）全量渲染也是几百块 × 多 text 节点，打开/
-      // 退出页面整片建拆就是严重卡顿。点击「展开」行（__mdFull）才全文
-      if (!m.__mdFull && blocks.length > (streaming ? 64 : 200)) {
-        var hidden = blocks.length - (streaming ? 60 : 190);
-        blocks = blocks.slice(streaming ? -60 : -190);
-        blocks.unshift({ type: 'line', variant: 'more', prefix: '', indent: 0,
-          segments: [{ type: 'text', text: streaming
-            ? '▲ 前方 ' + hidden + ' 块生成中，完成后显示全文'
-            : '▲ 前方 ' + hidden + ' 块已折叠，点击展开全文' }] });
+
+      var source = raw;
+      var keyBase = 0;
+      var omittedLines = 0;
+      if (streaming && source.length > RC_MD_STREAM_WINDOW) {
+        // 只解析尾部字符窗口：整篇全文每 240ms 重解析会把 QuickJS 单线程
+        // 吃满（回复越长单次越贵），这是「流式一跑整机卡死」的主因
+        var start = source.length - RC_MD_STREAM_WINDOW;
+        var nl = source.indexOf('\n', start);
+        start = nl < 0 ? source.length : nl + 1;
+        var prefix = source.slice(0, start);
+        // 行数用 indexOf 数（原生扫描、不分配大数组）
+        var li = -1;
+        while ((li = prefix.indexOf('\n', li + 1)) >= 0) omittedLines++;
+        keyBase = omittedLines;
+        source = rcUnclosedFence(prefix) ? '```\n' + source.slice(start) : source.slice(start);
+      }
+
+      var blocks = this.rcMdBlocks(source, streaming, keyBase);
+      if (streaming) {
+        blocks = this._trimStreamBlocks(blocks, 0, omittedLines);
+      } else if (!m.__mdFull && blocks.length > 130) {
+        // 已完成消息块上限从 190 收到 120：流式期间每次冲刷整页 render 都会
+        // 给窗口内每条消息重建块 VNode，几条百块长回复叠在一起就是几千个
+        // VNode/次（QuickJS 上光分配就吃掉一大截 CPU）。120 块约 120 行，
+        // 一屏 260px 足够；要看全文点「展开」
+        var hidden = blocks.length - 120;
+        blocks = blocks.slice(-120);
+        blocks.unshift({ type: 'line', variant: 'more', prefix: '', indent: 0, k: 'more',
+          segments: [{ type: 'text', text: '▲ 前方 ' + hidden + ' 块已折叠，点击展开全文' }] });
       }
       m.__mdRef = ref;
       m.__mdBlocks = blocks;
@@ -2492,12 +2566,13 @@ export default {
         return;
       }
       // 帧级缓冲：chunk 直写 = 每 chunk 一次整页渲染（v2.0.2 键盘页同款坑），
-      // 攒 240ms 尾随冲一次（120ms 时笔端 JS 线程仍被打满——配合流式尾窗
-      // 才能真正松开）；封口类帧在分发入口先 _flushDeltaNow 保序
+      // 攒 300ms 尾随冲一次（v2.0.87：240ms 时配合整页 render 在长回复上
+      // 仍会把 JS 线程打满；解析/渲染已有硬预算，300ms 既省 20% 又不影响手感）；
+      // 封口类帧在分发入口先 _flushDeltaNow 保序
       this._deltaBuf = (this._deltaBuf || '') + text;
       var self = this;
       if (!this._deltaTimer) {
-        this._deltaTimer = setTimeout(function () { self._deltaTimer = null; self._flushDelta(); }, 240);
+        this._deltaTimer = setTimeout(function () { self._deltaTimer = null; self._flushDelta(); }, 300);
       }
     },
     // 冲缓冲（到点/封口前）：thinking 态顺带切正文态
@@ -2593,9 +2668,10 @@ export default {
         this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
         this._thinkAt = 0;
       }
-      // token 计数 400ms 节流：thinking 帧与 delta 同频，逐帧写=逐帧整页渲染
+      // token 计数 800ms 节流：thinking 帧与 delta 同频，逐帧写=逐帧整页渲染；
+      // 计数只是装饰，和 240ms 正文冲刷叠加时每次都是全列表 diff
       var now = Date.now();
-      if (now - (this._thinkAt || 0) < 400) return;
+      if (now - (this._thinkAt || 0) < 800) return;
       this._thinkAt = now;
       this.streamingMsg.thinkTokens = tokens;
       this.streamingMsg.state = 'thinking';
