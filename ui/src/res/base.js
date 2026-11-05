@@ -235,14 +235,33 @@ function lmResText(res) {
 // api.loliyc.com 已改 cookie 鉴权分级：页面把设置页登录的砂糖 cookie（ck-）
 // 经 setSugarCookieProvider 注册进来，所有 api.loliyc.com 请求自动带 X-Sugar-Cookie。
 var _sugarCookieProvider = null;
+
+// 兜底读取：页面没注册 provider（或页面拿不到 Dbase / 在注册前就发请求）时，
+// 直接经桥的 Datas 读设置页登录落盘的 sys_login_session.cookie。
+// 2026-11-06 修：此前只有 bilis.vue 注册，且读的是从未赋值的 this.$Dbase，
+// 结果所有 api.loliyc.com 请求都不带 X-Sugar-Cookie，用户明明登录了仍被网关
+// 判 40100「请先登录砂糖云」（主人报的「登录了还提示没有登录」）。
+function _defaultSugarCookie() {
+  try {
+    var M = pickBridgeModule();
+    if (!M) return '';
+    var D = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+    if (!D || typeof D.read !== 'function') return '';
+    var s = D.read('sys_login_session');
+    return (s && s.cookie) ? String(s.cookie).trim() : '';
+  } catch (e) { return ''; }
+}
 export function setSugarCookieProvider(fn) {
   _sugarCookieProvider = (typeof fn === 'function') ? fn : null;
 }
 export function getSugarCookie() {
   try {
-    if (_sugarCookieProvider) return String(_sugarCookieProvider() || '').trim();
+    if (_sugarCookieProvider) {
+      var ck = String(_sugarCookieProvider() || '').trim();
+      if (ck) return ck;
+    }
   } catch (e) {}
-  return '';
+  return _defaultSugarCookie();
 }
 // 给裸 Fetch 调用点用的便捷头（music.js / onion.vue / assis 的直连请求）。
 // 仅注入 X-Sugar-Cookie 一个头，其余头由调用方自己拼。

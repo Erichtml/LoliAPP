@@ -1139,7 +1139,10 @@ export default {
     try {
       setSugarCookieProvider(function () {
         try {
-          var s = self.$Dbase && self.$Dbase.read('sys_login_session');
+          // 本页的 Dbase 在 initBridge 里赋值（this.Dbase），没有 $Dbase 字段；
+          // 读错字段会让 provider 恒返回空串 → 网关判未登录（2026-11-06 修）。
+          var db = self.Dbase || self.$Dbase;
+          var s = db && db.read('sys_login_session');
           return (s && s.cookie) ? String(s.cookie) : '';
         } catch (e) { return ''; }
       });
