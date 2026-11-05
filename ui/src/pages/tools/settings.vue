@@ -618,7 +618,28 @@
 
         <!-- ================= 9. 会员 ================= -->
         <div v-if="activeNav === 9" class="page">
-          <text class="section-title" style="margin-top: 20px;">会员套餐</text>
+          <!-- 当前状态卡 -->
+          <div class="card" style="margin-top: 20px; margin-bottom: 14px;">
+            <div class="item">
+              <div class="item-body">
+                <div style="flex-direction: row; align-items: center; justify-content: space-between;">
+                  <text class="item-title">当前状态</text>
+                  <text class="mp-state" :style="{ color: memberState.active ? '#34C759' : '#8e918f' }">{{ memberStateText }}</text>
+                </div>
+                <div class="mp-row">
+                  <text class="mp-k">砂糖余额</text>
+                  <text class="mp-v">{{ memberWalletText }}</text>
+                </div>
+                <div class="mp-row" v-if="memberState.active">
+                  <text class="mp-k">到期时间</text>
+                  <text class="mp-v">{{ memberExpireText }}</text>
+                </div>
+                <text class="mp-desc" v-if="!isLoggedIn">未登录：请先在「账号」页用手机号或 chaty号登录，登录后才能兑换会员。</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">会员套餐</text>
           <div v-for="(p, i) in memberPlans" :key="'mp' + i" class="card" style="margin-bottom: 12px;">
             <div class="item" style="align-items: flex-start;">
               <div class="item-body">
@@ -628,10 +649,15 @@
                 </div>
                 <text class="item-subtitle" style="margin-top: 6px;">{{ p.tag }}</text>
                 <text class="mp-desc">{{ p.desc }}</text>
+                <div class="mp-buy-row">
+                  <div class="mp-buy" :style="{ backgroundColor: p.color }" @click="redeemMember(p.plan)">
+                    <text class="mp-buy-txt">{{ memberBusy === p.plan ? '开通中…' : ('兑换 30 天 · ' + p.yuan + ' 元') }}</text>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-          <text class="mp-note">开通方式见「赞助 & 权益」页；权益以服务器实际开通为准。</text>
+          <text class="mp-note">兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同一套餐 15 秒内重复点击不会重复扣费。</text>
         </div>
 
       </div>
@@ -661,6 +687,18 @@
       </div>
     </div>
 
+    <!-- 会员兑换确认弹窗 -->
+    <div v-if="showMemberConfirm" class="modal-overlay" @click="showMemberConfirm = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">确认兑换</text>
+        <text class="popup-desc">{{ memberPendingText }}</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showMemberConfirm = false">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #34C759;" @click="confirmRedeemMember">确认兑换</text>
+        </div>
+      </div>
+    </div>
+
     <!-- 退出登录确认弹窗 -->
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
       <div class="update-popup-card" @click.stop>
@@ -681,6 +719,8 @@ import {
   AUTH_GET_URL,
   AUTH_LOGIN_URL,
   AUTH_NAME_SET_URL,
+  MEMBER_STATUS_URL,
+  MEMBER_REDEEM_URL,
   PAY_CREATE_URL,
   PAY_ORDER_URL,
   APP_VERSION2_URL,
@@ -713,13 +753,19 @@ export default {
         { id: 7, label: '鸣谢', sub: '致谢名单', icon: require('./src/res/imgs/thinks.png'), bg: '#FF9500' }
       ],
 
-      // ===== 会员套餐（2.0.89）=====
+      // ===== 会员套餐（2.0.90 起支持笔上兑换）=====
       memberPlans: [
-        { name: 'Lite Plan', price: '3r/m', color: '#9aa0a6', tag: '维持服务器成本', desc: '可看 B 站、搜索视频' },
-        { name: 'Plus Plan', price: '7r/m', color: '#4CD964', tag: '维持服务器成本', desc: '可看 B 站、搜索视频、登录和使用音乐' },
-        { name: 'Pro Plan', price: '15r/m', color: '#5856D6', tag: '维持服务器成本', desc: 'B 站完整功能、音乐完整功能（支持会员歌曲）、小说' },
-        { name: 'Max Plan', price: '30r/m', color: '#FFD24A', tag: '助力开发维护', desc: 'Pro 完整权益、鸣谢榜、笔上 AI 无限搜题、用户可指定功能优化' }
+        { plan: 'lite', name: 'Lite Plan', price: '3r/m', yuan: 3, color: '#9aa0a6', tag: '维持服务器成本', desc: '可看 B 站、搜索视频' },
+        { plan: 'plus', name: 'Plus Plan', price: '7r/m', yuan: 7, color: '#4CD964', tag: '维持服务器成本', desc: '可看 B 站、搜索视频、登录和使用音乐' },
+        { plan: 'pro', name: 'Pro Plan', price: '15r/m', yuan: 15, color: '#5856D6', tag: '维持服务器成本', desc: 'B 站完整功能、音乐完整功能（支持会员歌曲）、小说' },
+        { plan: 'max', name: 'Max Plan', price: '30r/m', yuan: 30, color: '#FFD24A', tag: '助力开发维护', desc: 'Pro 完整权益、鸣谢榜、笔上 AI 无限搜题、用户可指定功能优化' }
       ],
+      // 会员实时状态（member_status 端点）
+      memberState: { plan: '', expire: 0, active: false, money: 0 },
+      memberBusy: '',
+      memberPendingPlan: '',
+      memberPendingText: '',
+      showMemberConfirm: false,
 
       // ===== 系统状态数据 =====
       adbState: false,
@@ -892,6 +938,26 @@ export default {
     },
     visibleNavItems() {
       return this.navItems;
+    },
+    // ===== 会员状态展示（2.0.90）=====
+    memberStateText() {
+      var m = this.memberState || {};
+      if (!m.active) return (m.expire > 0) ? '已过期' : '未开通';
+      var names = { lite: 'Lite Plan', plus: 'Plus Plan', pro: 'Pro Plan', max: 'Max Plan' };
+      return names[m.plan] || '已开通';
+    },
+    memberWalletText() {
+      var m = this.memberState || {};
+      if (!this.isLoggedIn) return '未登录';
+      var v = (typeof m.money === 'number') ? m.money : parseFloat(m.money || 0);
+      return (isNaN(v) ? 0 : v) + ' 元';
+    },
+    memberExpireText() {
+      var ts = parseInt((this.memberState || {}).expire || 0, 10);
+      if (!ts) return '';
+      var d = new Date(ts * 1000);
+      var p2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
     }
   },
   mounted() {
@@ -1550,6 +1616,105 @@ export default {
       this.fetchUserInfo();
     },
 
+    // ===== 会员状态 / 兑换（2.0.90）=====
+    fetchMemberStatus() {
+      var self = this;
+      if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) {
+        this.memberState = { plan: '', expire: 0, active: false, money: 0 };
+        return;
+      }
+      this.bridgeModule.Fetch.fetch(MEMBER_STATUS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie: this.userInfo.cookie }),
+        timeout: 10,
+        verifySSL: false
+      }).then(function (res) {
+        var r = null;
+        try { r = res.json(); } catch (e) { try { r = JSON.parse(res.text()); } catch (e2) {} }
+        if (r && r.code === 1 && r.data) {
+          self.memberState = {
+            plan: r.data.plan || '',
+            expire: parseInt(r.data.expire || 0, 10),
+            active: !!r.data.active,
+            money: typeof r.data.money === 'number' ? r.data.money : parseFloat(r.data.money || 0)
+          };
+          // 余额与账号页保持一致
+          if (typeof r.data.money !== 'undefined') self.userInfo.money = r.data.money;
+        } else if (r && r.code === 0) {
+          self.memberState = { plan: '', expire: 0, active: false, money: 0 };
+          self.log('会员状态：' + (r.msg || '登录已过期'), '#FF9500');
+        }
+      }).catch(function (e) {
+        self.log('会员状态请求异常: ' + (e && e.message ? e.message : e), '#FF9500');
+      });
+    },
+
+    redeemMember(plan) {
+      var self = this;
+      if (this.memberBusy) return;
+      if (!this.isLoggedIn || !this.userInfo.cookie) {
+        this.log('请先登录砂糖云再兑换会员', '#FF3B30');
+        this.activeNav = 6;
+        return;
+      }
+      var info = null;
+      for (var i = 0; i < this.memberPlans.length; i++) {
+        if (this.memberPlans[i].plan === plan) { info = this.memberPlans[i]; break; }
+      }
+      if (!info) return;
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) {
+        this.log('网络模块不可用，无法兑换', '#FF3B30');
+        return;
+      }
+      // 二次确认（扣真钱，必须明确点头）
+      this.memberPendingPlan = plan;
+      this.memberPendingText = '将从砂糖余额扣除 ' + info.yuan + ' 元，会员有效期增加 30 天。';
+      this.showMemberConfirm = true;
+    },
+
+    confirmRedeemMember() {
+      var self2 = this;
+      var plan = this.memberPendingPlan;
+      this.showMemberConfirm = false;
+      if (!plan || this.memberBusy) return;
+      this.memberBusy = plan;
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) {
+        this.memberBusy = '';
+        this.log('网络模块不可用，无法兑换', '#FF3B30');
+        return;
+      }
+      self2.bridgeModule.Fetch.fetch(MEMBER_REDEEM_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie: self2.userInfo.cookie, plan: plan }),
+        timeout: 15,
+        verifySSL: false
+      }).then(function (res) {
+        var r = null;
+        try { r = res.json(); } catch (e) { try { r = JSON.parse(res.text()); } catch (e2) {} }
+        self2.memberBusy = '';
+        if (r && r.code === 1) {
+          var d = r.data || {};
+          self2.memberState = {
+            plan: d.plan || plan,
+            expire: parseInt(d.expire || 0, 10),
+            active: true,
+            money: typeof d.money === 'number' ? d.money : self2.memberState.money
+          };
+          if (typeof d.money !== 'undefined') self2.userInfo.money = d.money;
+          self2.saveLoginSession();
+          self2.log('会员开通成功：' + (r.msg || plan), '#34C759');
+        } else {
+          self2.log('兑换失败：' + ((r && r.msg) || '未知错误'), '#FF3B30');
+          self2.fetchMemberStatus();
+        }
+      }).catch(function (e) {
+        self2.memberBusy = '';
+        self2.log('兑换请求异常: ' + (e && e.message ? e.message : e), '#FF3B30');
+      });
+    },
+
     async fetchUserInfo(retriedAfterRefresh) {
       if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) return;
 
@@ -1766,6 +1931,9 @@ export default {
         // 进赞助&权益页：重置充值状态 + 刷新余额（可能刚在别处登录）
         this.resetRechargeState();
         if (this.isLoggedIn && this.userInfo.cookie) this.fetchUserInfo();
+      } else if (i === 9) {
+        // 进会员页：拉实时会员状态 + 余额
+        this.fetchMemberStatus();
       }
     },
 
@@ -2887,5 +3055,43 @@ export default {
   margin: 10px 4px 20px;
   font-size: 11px;
   color: #8e918f;
+}
+/* ===== 会员兑换（2.0.90）===== */
+.mp-state {
+  font-size: 13px;
+  font-weight: bold;
+}
+.mp-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.mp-k {
+  font-size: 13px;
+  color: #9aa0a6;
+}
+.mp-v {
+  font-size: 13px;
+  color: #e3e3e3;
+}
+.mp-buy-row {
+  flex-direction: row;
+  margin-top: 12px;
+}
+.mp-buy {
+  flex: 1;
+  height: 40px;
+  border-radius: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.mp-buy:active {
+  opacity: 0.8;
+}
+.mp-buy-txt {
+  font-size: 14px;
+  color: #1a1a1a;
+  font-weight: bold;
 }
 </style>

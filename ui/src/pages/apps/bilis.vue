@@ -678,7 +678,7 @@
 </template>
 
 <script>
-import { BILI_API_URL, lmCtxHas, lmCtxHotVideos, lmCtxRequest, lmCtxSearchVideos, lmHotVideos, lmRequest, lmSearchVideos, lmStreamToLegacy, lmV2Has, openKeyboard, probeLmV2, registerChunkBridge } from '../../res/base.js';
+import { BILI_API_URL, lmCtxHas, lmCtxHotVideos, lmCtxRequest, lmCtxSearchVideos, lmHotVideos, lmRequest, lmSearchVideos, lmStreamToLegacy, lmV2Has, openKeyboard, probeLmV2, registerChunkBridge, setSugarCookieProvider, wrapSugarFetch } from '../../res/base.js';
 import { getUpstream, svcAppFromPayload } from '../../res/upstreams.js';
 import { lmV2Services } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
@@ -1133,7 +1133,18 @@ export default {
   },
   mounted: function () {
     var self = this;
-    
+
+    // ★ 砂糖会员（2.0.90）：把本机登录的砂糖 cookie 提供给 base.js，
+    // 之后所有 api.loliyc.com 请求自动带 X-Sugar-Cookie（网关按套餐分级）。
+    try {
+      setSugarCookieProvider(function () {
+        try {
+          var s = self.$Dbase && self.$Dbase.read('sys_login_session');
+          return (s && s.cookie) ? String(s.cookie) : '';
+        } catch (e) { return ''; }
+      });
+    } catch (e) {}
+
     // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
     setTimeout(function() {
       self.iconScale = 1;
@@ -2526,6 +2537,20 @@ export default {
         return lmRequest(p, options);
       } catch (e) {}
       return lmRequest(path, options);
+    },
+    // ★ 砂糖会员网关错误（40100 未登录 / 40101 过期 / 40300 需会员 / 40301 已过期）：
+    // 统一弹提示并给出去向，返回 true 表示已处理。
+    memberGateHit: function (err) {
+      var code = err && typeof err === 'object' ? err.code : 0;
+      if (code === 40100 || code === 40101) {
+        this.showToast('请先登录砂糖云（设置 → 账号登录）', 2600);
+        return true;
+      }
+      if (code === 40300 || code === 40301) {
+        this.showToast((err && err.message) ? String(err.message) : '该功能需要会员', 2600);
+        return true;
+      }
+      return false;
     },
     lmHot: function (count) {
       try { if (this._svcCtx) return lmCtxHotVideos(this._svcCtx, count, this.lmPlat()); } catch (e) {}
@@ -4082,6 +4107,7 @@ export default {
     },
 
     initBridge: function () {
+      var self = this;
       try {
         var M = null;
         try { M = require('bridge'); } catch (e) {}
@@ -4095,7 +4121,10 @@ export default {
           this.bridge = actualM;
           this.shell = actualM.Shell || M.Shell || actualM;
           if (actualM.Fetch || M.Fetch) {
-            this.Fetch = actualM.Fetch || M.Fetch;
+            // ★ 砂糖会员（2.0.90）：api.loliyc.com 自动带 cookie；401/403 弹提示
+            this.Fetch = wrapSugarFetch(actualM.Fetch || M.Fetch, function (gate) {
+              try { self.memberGateHit(gate); } catch (e) {}
+            });
           }
           this.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || null;
           this.videoPlayer = actualM.Video || M.Video || null;

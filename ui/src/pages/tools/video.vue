@@ -151,7 +151,7 @@
 
 <script>
 import { isCvi } from '@/res/version.js';
-import { BILI_API_URL, lmRequest, lmStreamToLegacy, lmV2Has, probeLmV2 } from '@/res/base.js';
+import { BILI_API_URL, lmRequest, lmStreamToLegacy, lmV2Has, probeLmV2, wrapSugarFetch } from '@/res/base.js';
 
 // ★ 视频双指缩放（自 LoliAPP v2.0.31 混合版移植：dst=∩屏幕跟手长大+越屏部分裁源）：
 //   全部状态走非响应式 _vz*——视频面在 native KMS 层，缩放经 player.setRect/setCrop
@@ -498,6 +498,7 @@ export default {
       var M = this.getBridgeModule();
       var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
       if (!Fetch) return;
+      Fetch = wrapSugarFetch(Fetch, function (gate) { try { self.memberGateHit(gate); } catch (e) {} });
       Fetch.fetch(this.getBiliApiBase() + '/bili/video/danmaku/' + bvid, { method: 'GET', timeout: 8 })
         .then(function (res) {
           var text = '';
@@ -1845,6 +1846,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var M = this.getBridgeModule();
       var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
       if (!Fetch || !this.ctxBvid) { this.notifyPageSwitchError(); return; }
+      Fetch = wrapSugarFetch(Fetch, function (gate) { try { self.memberGateHit(gate); } catch (e) {} });
       if (this.pageSwitching) return;
       this.pageSwitching = true;
       var body = { bvid: this.ctxBvid, page_index: idx, force_quality: 16 };
@@ -1945,6 +1947,22 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         var modal = weex.requireModule('modal');
         if (modal && modal.toast) modal.toast({ message: '分P地址获取失败，请重试', duration: 2 });
       } catch (e) {}
+    },
+
+    memberGateHit(err) {
+      var code = err && typeof err === 'object' ? err.code : 0;
+      var msg = '';
+      if (code === 40100 || code === 40101) {
+        msg = '请先登录砂糖云（设置 → 账号登录）';
+      } else if (code === 40300 || code === 40301) {
+        msg = (err && err.message) ? String(err.message) : '该功能需要会员';
+      }
+      if (!msg) return false;
+      try {
+        var modal = weex.requireModule('modal');
+        if (modal && modal.toast) modal.toast({ message: msg, duration: 2 });
+      } catch (e) {}
+      return true;
     },
 
     togglePlay() {

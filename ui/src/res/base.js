@@ -152,6 +152,9 @@ export function resolveChatyAvatarUrl(candidates, id) {
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
 export const AUTH_NAME_SET_URL = joinUrl(AUTH_API_BASE_URL, '/name_set');
+// 砂糖会员（2.0.90）：状态查询与笔上兑换（扣砂糖余额）
+export const MEMBER_STATUS_URL = joinUrl(AUTH_API_BASE_URL, '/member_status');
+export const MEMBER_REDEEM_URL = joinUrl(AUTH_API_BASE_URL, '/member_redeem');
 
 // 砂糖云充值（pay.loliyc.com）：create 走 cookie 鉴权 + device=pc 强制拿二维码；
 // order 是公开轮询端点（status 0=待支付 1=成功）
@@ -228,6 +231,79 @@ function lmResText(res) {
   return String(text);
 }
 
+// ===== 砂糖会员（2.0.90）=====
+// api.loliyc.com 已改 cookie 鉴权分级：页面把设置页登录的砂糖 cookie（ck-）
+// 经 setSugarCookieProvider 注册进来，所有 api.loliyc.com 请求自动带 X-Sugar-Cookie。
+var _sugarCookieProvider = null;
+export function setSugarCookieProvider(fn) {
+  _sugarCookieProvider = (typeof fn === 'function') ? fn : null;
+}
+export function getSugarCookie() {
+  try {
+    if (_sugarCookieProvider) return String(_sugarCookieProvider() || '').trim();
+  } catch (e) {}
+  return '';
+}
+// 给裸 Fetch 调用点用的便捷头（music.js / onion.vue / assis 的直连请求）。
+// 仅注入 X-Sugar-Cookie 一个头，其余头由调用方自己拼。
+export function sugarAuthHeaders() {
+  var ck = getSugarCookie();
+  return ck ? { 'X-Sugar-Cookie': ck } : {};
+}
+
+// 包装裸 Fetch 实例（2.0.90）：
+// ① 目标是 api.loliyc.com 的请求自动补 X-Sugar-Cookie（第三方域绝不外泄）；
+// ② 响应 401/403 且是会员网关信封时回调 onGateError(data)（页面弹提示用）。
+// 幂等：已包装过的实例原样返回。
+export function wrapSugarFetch(Fetch, onGateError) {
+  if (!Fetch || typeof Fetch.fetch !== 'function') return Fetch;
+  // 已包装过：只追加错误回调（不同页面各自的提示），仍返回同一个实例
+  if (Fetch.__sugarWrapped) {
+    if (typeof onGateError === 'function' && Fetch.__sugarHandlers.indexOf(onGateError) < 0) {
+      Fetch.__sugarHandlers.push(onGateError);
+    }
+    return Fetch;
+  }
+  var handlers = [];
+  if (typeof onGateError === 'function') handlers.push(onGateError);
+  var wrapper = {
+    __sugarWrapped: true,
+    __sugarHandlers: handlers,
+    fetch: function (url, options) {
+      var u = String(url || '');
+      var opts = options;
+      if (u.indexOf('://api.loliyc.com') > 0) {
+        var ck = getSugarCookie();
+        if (ck) {
+          opts = {};
+          if (options) { for (var k in options) { if (Object.prototype.hasOwnProperty.call(options, k)) opts[k] = options[k]; } }
+          var h = {};
+          if (opts.headers) { for (var k2 in opts.headers) { if (Object.prototype.hasOwnProperty.call(opts.headers, k2)) h[k2] = opts.headers[k2]; } }
+          if (!h['X-Sugar-Cookie']) h['X-Sugar-Cookie'] = ck;
+          opts.headers = h;
+        }
+      }
+      var p = Fetch.fetch(u, opts);
+      if (p && typeof p.then === 'function' && handlers.length > 0) {
+        p.then(function (res) {
+          try {
+            var st = Number(res && res.status);
+            if (st !== 401 && st !== 403) return;
+            var data = JSON.parse(lmResText(res).trim());
+            if (data && (data.code === 40100 || data.code === 40101 || data.code === 40300 || data.code === 40301)) {
+              for (var i = 0; i < handlers.length; i++) {
+                try { handlers[i](data); } catch (e) {}
+              }
+            }
+          } catch (e) {}
+        }, function () {});
+      }
+      return p;
+    }
+  };
+  return wrapper;
+}
+
 // 统一 v2 请求核心：resolve(data)（code:0；迁移期兼容旧信封 code:1），
 // reject({code,message,status})。
 export function lmRequestWith(base, key, path, options) {
@@ -251,6 +327,9 @@ export function lmRequestWith(base, key, path, options) {
     var useKey = options.noAuth ? '' : (options.key || key || '');
     var headers = { 'X-Protocol': 'lm/v2' };
     if (useKey) headers['Authorization'] = 'Bearer ' + useKey;
+    // 砂糖会员（2.0.90）：官方线固定带登录 cookie，api 网关按套餐分级放行
+    var sugarCk = getSugarCookie();
+    if (sugarCk) headers['X-Sugar-Cookie'] = sugarCk;
     var p = null;
     try {
       var req = { method: options.method || 'GET', timeout: options.timeout || 15, headers: headers };

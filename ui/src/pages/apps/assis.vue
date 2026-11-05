@@ -586,7 +586,7 @@
 </template>
 
 <script>
-import { openKeyboard, API_BASE_URL } from '../../res/base.js';
+import { openKeyboard, API_BASE_URL, wrapSugarFetch } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetToolMaxRounds, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun, aiAssisPeekChatRun } from '../../res/other.js';
 
@@ -991,7 +991,8 @@ export default {
           var actualM = M.default ? M.default : M;
           this.bridge = actualM;
           if (actualM.Fetch || M.Fetch) {
-            this.Fetch = actualM.Fetch || M.Fetch;
+            // ★ 砂糖会员（2.0.90）：搜题接口 /search/web 在 api.loliyc.com Max 门禁内
+            this.Fetch = wrapSugarFetch(actualM.Fetch || M.Fetch);
           }
           if (actualM.Datas || M.Datas) { this.Dbase = actualM.Datas || M.Datas; }
           else if (actualM.Dbase || M.Dbase) { this.Dbase = actualM.Dbase || M.Dbase; }

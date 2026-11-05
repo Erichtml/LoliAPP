@@ -421,7 +421,8 @@ export default {
           this.bridge = M;
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
           if (M.Fetch) {
-            this.Fetch = M.Fetch;
+            // ★ 砂糖会员（2.0.90）：小说接口在 api.loliyc.com 门禁内，自动带 cookie
+            this.Fetch = wrapSugarFetch(M.Fetch);
           }
           this.Dbase = M.Datas || M.Dbase || null;
         }

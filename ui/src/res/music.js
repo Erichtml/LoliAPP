@@ -1,5 +1,5 @@
 // music.js - 修复跳过歌曲导致封面/歌词错位
-import { BILI_API_URL, FANQIE_API_URL, MUSIC_API_URL } from './base.js';
+import { BILI_API_URL, FANQIE_API_URL, MUSIC_API_URL, wrapSugarFetch } from './base.js';
 import { getSongUrlInfo as getNeteaseSongUrlInfo, getLyric as getNeteaseLyric } from './netease.js';
 
 export const musicMixin = {
@@ -92,7 +92,7 @@ export const musicMixin = {
         if (M) {
           var actualM = M.default ? M.default : M;
           this.$bridge = actualM;
-          this.$Fetch = actualM.Fetch || actualM;
+          this.$Fetch = wrapSugarFetch(actualM.Fetch || actualM);
           this.$Dbase = actualM.Datas || actualM.Dbase || actualM;
           this.$videoPlayer = actualM.Video || actualM;
           this._bridgeReady = true;
