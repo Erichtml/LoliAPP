@@ -37,3 +37,4 @@ jsapi/build
 jsapi/rime
 jsapi/X7versionInfo.tar.gz
 jsapi/produce/*.bak-*
+jsapi/deps_stub/

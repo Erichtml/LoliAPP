@@ -67,9 +67,9 @@ patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
 
 const requestedNativeTarget = String(
   process.env.LOLIAPP_NATIVE_TARGET ||
-  (process.env.ISCVI === 'true' ? 's6' : 'x7')
+  (process.env.ISCVI === 'true' ? 'cvi' : 'x7')
 ).toLowerCase();
-if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6') {
+if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6' && requestedNativeTarget !== 'cvi') {
   throw new Error('Unsupported native target: ' + requestedNativeTarget);
 }
 const nativeSource = path.join(

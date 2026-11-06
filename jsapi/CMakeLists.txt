@@ -52,9 +52,15 @@ get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
 set(TARGET_TRIPLE "${GCC_TARGET_TRIPLE}")
 set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
 
-# DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/x7 或 deps/s6
+# DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/x7 或 deps/s6。
+# CVI 交叉编译（bootlin armv7，本机无真机 deps）用 deps_stub 链接桩：
+# 仅在目录存在时兜底（libcurl/libsqlite3 空 ELF 桩 + 头文件，真库由笔机运行时提供）。
 if(NOT DEFINED DEPS_ROOT)
-    set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
+    if(EXISTS "${CMAKE_SOURCE_DIR}/deps_stub")
+        set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/deps_stub")
+    else()
+        set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
+    endif()
 endif()
 
 # Rime 依赖（librime/boost/leveldb/marisa/opencc/yaml-cpp/miniz）静态库
