@@ -7164,14 +7164,14 @@ export default {
 .bili-embed-ctrl { }
 .bili-ctrl-tap { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; }
 .bili-ctrl-top { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 5px; }
-.bili-ctrl-title { flex: 1; color: #e3e3e3; font-size: 15px; font-weight: 600; margin-left: 12px; margin-right: 8px; lines: 1; text-overflow: ellipsis; }
-.bili-ctrl-top-right { flex-direction: row; align-items: center; }
+.bili-ctrl-title { flex: 1; color: #e3e3e3; font-size: 15px; font-weight: 600; margin-left: 20px; margin-right: 8px; lines: 1; text-overflow: ellipsis; }
+.bili-ctrl-top-right { flex-direction: row; align-items: center; margin-right: 8px; }
 .bili-ctrl-jump-btns { flex-direction: row; align-items: center; height: 60px; margin-right: 6px; }
 .bili-ctrl-jump-btn { height: 60px; justify-content: center; align-items: center; background-color: transparent; margin-left: 3px; padding-left: 8px; padding-right: 8px; }
 .bili-ctrl-jump-text { color: #e3e3e3; font-size: 12px; }
 .bili-ctrl-action { height: 60px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; }
 .bili-ctrl-action-text { font-size: 14px; }
-.bili-ctrl-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; padding-bottom: 10px; padding-left: 14px; padding-right: 14px; }
+.bili-ctrl-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; padding-bottom: 10px; padding-left: 20px; padding-right: 20px; }
 .bili-ctrl-bottom-left { flex-direction: row; align-items: center; }
 .bili-ctrl-play { width: 44px; height: 48px; flex-direction: row; justify-content: center; align-items: center; }
 .bili-ctrl-play-img { width: 24px; height: 24px; }
