@@ -634,6 +634,10 @@
                   <text class="mp-k">到期时间</text>
                   <text class="mp-v">{{ memberExpireText }}</text>
                 </div>
+                <div class="mp-row" v-for="(seg, si) in memberQueueRest" :key="'mq' + si">
+                  <text class="mp-k">之后接续</text>
+                  <text class="mp-v">{{ seg.name }} 至 {{ memberDateText(seg.end) }}</text>
+                </div>
                 <text class="mp-desc" v-if="!isLoggedIn">未登录：请先在「账号」页用手机号或 chaty号登录，登录后才能兑换会员。</text>
               </div>
             </div>
@@ -657,7 +661,7 @@
               </div>
             </div>
           </div>
-          <text class="mp-note">1 元 = 100 g 砂糖；兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值；同套餐续费累加天数，切换套餐则从当天重新起算 30 天（原剩余不保留）；同一套餐 15 秒内重复点击不会重复扣费。</text>
+          <text class="mp-note">1 元 = 100 g 砂糖；兑换直接从砂糖余额扣费，余额不足请先到「赞助 & 权益」页充值。多次购买可叠加：同套餐续费累加天数；买更高档立即生效，原套餐剩余天数暂停保留、到期后自动接续；买更低档不打断当前套餐，排在其后接续——每档天数都不会丢。同一套餐 15 秒内重复点击不会重复扣费。</text>
         </div>
 
       </div>
@@ -761,7 +765,7 @@ export default {
         { plan: 'max', name: 'Max Plan', price: '30r/m', yuan: 30, color: '#FFD24A', tag: '助力开发维护', desc: 'Pro 完整权益、鸣谢榜、笔上 AI 无限搜题、用户可指定功能优化' }
       ],
       // 会员实时状态（member_status 端点）
-      memberState: { plan: '', expire: 0, active: false, money: 0 },
+      memberState: { plan: '', expire: 0, active: false, money: 0, queue: [] },
       memberBusy: '',
       memberPendingPlan: '',
       memberPendingText: '',
@@ -952,6 +956,13 @@ export default {
       var v = (typeof m.money === 'number') ? m.money : parseFloat(m.money || 0);
       if (isNaN(v)) v = 0;
       return v + ' g（' + (Math.round(v) / 100) + ' 元）';
+    },
+    // 当前套餐之后排队接续的段（服务端 queue 去掉正在生效的那段）
+    memberQueueRest() {
+      var q = (this.memberState && this.memberState.queue) || [];
+      var out = [];
+      for (var i = 0; i < q.length; i++) if (!q[i].active) out.push(q[i]);
+      return out;
     },
     memberExpireText() {
       var ts = parseInt((this.memberState || {}).expire || 0, 10);
@@ -1618,6 +1629,14 @@ export default {
     },
 
     // ===== 会员状态 / 兑换（2.0.90）=====
+    memberDateText(ts) {
+      ts = parseInt(ts || 0, 10);
+      if (!ts) return '';
+      var d = new Date(ts * 1000);
+      var p2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+    },
+
     fetchMemberStatus() {
       var self = this;
       if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) {
@@ -1638,7 +1657,8 @@ export default {
             plan: r.data.plan || '',
             expire: parseInt(r.data.expire || 0, 10),
             active: !!r.data.active,
-            money: typeof r.data.money === 'number' ? r.data.money : parseFloat(r.data.money || 0)
+            money: typeof r.data.money === 'number' ? r.data.money : parseFloat(r.data.money || 0),
+            queue: r.data.queue || []
           };
           // 余额与账号页保持一致
           if (typeof r.data.money !== 'undefined') self.userInfo.money = r.data.money;
@@ -1669,20 +1689,25 @@ export default {
         return;
       }
       // 二次确认（扣真钱，必须明确点头）；1 元 = 100 g 砂糖
-      // 换套餐服务端会从当前时间重新起算 30 天（原套餐剩余不保留），这里必须提前讲清
+      // 叠加规则（auth member.py 2026-11-06）：同档续 30 天；高档立即生效、原套餐剩余暂停保留并在之后接续；
+      // 低档不打断当前套餐、排在其后。各档天数都不丢，这里提前讲清
+      var tierOf = { lite: 1, plus: 2, pro: 3, max: 4 };
       var oldPlan = (this.memberState && this.memberState.active) ? this.memberState.plan : '';
-      var switching = !!oldPlan && oldPlan !== plan;
-      var tail = '会员有效期增加 30 天。';
-      if (switching) {
-        var oldName = oldPlan;
-        for (var j = 0; j < this.memberPlans.length; j++) {
-          if (this.memberPlans[j].plan === oldPlan) { oldName = this.memberPlans[j].name; break; }
-        }
-        var left = Math.max(0, Math.ceil((parseInt(this.memberState.expire || 0, 10) - Math.floor(Date.now() / 1000)) / 86400));
-        tail = '将从 ' + oldName + ' 切换（剩余约 ' + left + ' 天不保留），新套餐从今天起 30 天。';
+      var oldName = oldPlan;
+      for (var j = 0; j < this.memberPlans.length; j++) {
+        if (this.memberPlans[j].plan === oldPlan) { oldName = this.memberPlans[j].name; break; }
+      }
+      var left = Math.max(0, Math.ceil((parseInt((this.memberState && this.memberState.expire) || 0, 10) - Math.floor(Date.now() / 1000)) / 86400));
+      var tail = info.name + ' 30 天，立即生效。';
+      if (oldPlan && oldPlan === plan) {
+        tail = info.name + ' 续期 30 天（在当前到期时间上累加）。';
+      } else if (oldPlan && tierOf[plan] > tierOf[oldPlan]) {
+        tail = info.name + ' 立即生效 30 天；' + oldName + ' 剩余约 ' + left + ' 天暂停保留，' + info.name + ' 到期后自动接续。';
+      } else if (oldPlan) {
+        tail = '当前 ' + oldName + '（剩余约 ' + left + ' 天）不受影响，' + info.name + ' 30 天排在其后自动接续。';
       }
       this.memberPendingPlan = plan;
-      this.memberPendingText = '将从砂糖余额扣除 ' + (info.yuan * 100) + ' g（' + info.yuan + ' 元），' + tail;
+      this.memberPendingText = '将从砂糖余额扣除 ' + (info.yuan * 100) + ' g（' + info.yuan + ' 元）：' + tail;
       this.showMemberConfirm = true;
     },
 
@@ -1713,7 +1738,8 @@ export default {
             plan: d.plan || plan,
             expire: parseInt(d.expire || 0, 10),
             active: true,
-            money: typeof d.money === 'number' ? d.money : self2.memberState.money
+            money: typeof d.money === 'number' ? d.money : self2.memberState.money,
+            queue: d.queue || []
           };
           if (typeof d.money !== 'undefined') self2.userInfo.money = d.money;
           self2.saveLoginSession();
