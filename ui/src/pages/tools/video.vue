@@ -40,14 +40,17 @@
 
     <div class="dark-overlay" v-if="!embedded && isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
 
-    <div class="loading-mask" v-if="loading">
+    <!-- ★ 内嵌模式（bilis 详情页）不在这里渲染：组件内部子树会被 .ov 弹窗遮罩盖住
+         （X7 组件根内联 z-index 不参与页面根层叠），加载层由宿主页面根渲染（z 12500） -->
+    <div class="loading-mask" v-if="loading && !embedded">
       <div class="loading-content">
         <div class="loading-spinner"></div>
         <text class="loading-text">加载中...</text>
       </div>
     </div>
 
-    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent" @tap.stop="eatEvent">
+    <!-- ★ 内嵌模式同理：报错层由宿主页面根渲染（z 12600），否则被详情卡片盖在下面 -->
+    <div class="error-mask" v-if="errorPopup && !embedded" @click.stop="eatEvent" @tap.stop="eatEvent">
       <div class="error-content" @click.stop="eatEvent" @tap.stop="eatEvent">
         <text class="error-title">系统播放器启动失败</text>
         <scroller class="error-scroller" show-scrollbar="true">
@@ -927,6 +930,7 @@ export default {
         currentPageIndex: this.currentPageIndex,
         loading: this.loading,
         errorPopup: this.errorPopup,
+        errorPopupText: this.errorPopupText,
         showEndScreen: this.showEndScreen,
         videoEnded: this.videoEnded
       };

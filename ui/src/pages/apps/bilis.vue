@@ -624,6 +624,38 @@
       </div>
     </div>
 
+    <!-- ★ 内嵌播放器加载层（页面根，zIndex 12500）：video.vue 组件内部子树会被 .ov 弹窗
+         遮罩盖住（X7 组件根内联 z-index 不参与页面根层叠），加载符号必须在页面根渲染，
+         否则就藏在详情卡片下面、关了卡片才看到残留。 -->
+    <div v-if="embeddedVideo && bCtrlState.loading && !bCtrlState.errorPopup" class="bili-embed-loading" :style="biliLoadingLayerStyle">
+      <div class="bili-embed-loading-box">
+        <div class="bili-embed-spinner"></div>
+        <text class="bili-embed-loading-txt">加载中...</text>
+      </div>
+    </div>
+
+    <!-- ★ 内嵌播放器报错层（页面根，zIndex 12600）：同上，报错窗口必须抬到详情卡片之上。
+         带「关闭」直接退详情——治「视频失败后左边整块黑屏、没有任何可点的 UI」。 -->
+    <div v-if="embeddedVideo && bCtrlState.errorPopup" class="bili-embed-error" :style="biliErrorLayerStyle">
+      <div class="bili-embed-error-box">
+        <text class="bili-embed-error-title">视频播放失败</text>
+        <scroller class="bili-embed-error-scroll" scroll-direction="vertical">
+          <text class="bili-embed-error-txt">{{ bCtrlState.errorPopupText || '播放出错，请稍后重试' }}</text>
+        </scroller>
+        <div class="bili-embed-error-actions">
+          <div class="bili-embed-error-btn" @click="biliCopyErrorLog" @tap="biliCopyErrorLog">
+            <text class="bili-embed-error-btn-txt">复制日志</text>
+          </div>
+          <div class="bili-embed-error-btn" @click="biliDismissError" @tap="biliDismissError">
+            <text class="bili-embed-error-btn-txt">确定</text>
+          </div>
+          <div class="bili-embed-error-btn bili-embed-error-btn-primary" @click="closeVideoModal" @tap="closeVideoModal">
+            <text class="bili-embed-error-btn-txt bili-embed-error-btn-txt-primary">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 评论区图片查看器：骨架回到 1.14.25 真机验证过的拓扑（页面级 fixed 根 +
          absolute 各层）。1.14.26/27 的 scroller 嵌套树两版真机都不绘制，
          1.14.48 实锤元凶是 scroller（require 图标在本页导航栏一直正常），
@@ -802,7 +834,7 @@ export default {
         isLooping: false, danmakuOn: true, hasDanmaku: false, danmakuCount: 0,
         isDarkMode: false, rotationEnabled: false, playbackRateLabel: '1.0x',
         videoTitle: '', videoPages: [], currentPageIndex: 0,
-        loading: false, errorPopup: false, showEndScreen: false
+        loading: false, errorPopup: false, errorPopupText: '', showEndScreen: false
       },
       videoPlayer: null,
       audioInfoTimer: null,
@@ -1070,6 +1102,23 @@ export default {
         position: 'fixed', top: r.top + 'px', left: r.left + 'px',
         width: r.width + 'px', height: r.height + 'px', zIndex: 12000,
         backgroundColor: 'transparent'
+      };
+    },
+    // ★ 内嵌加载层：同视频矩形，zIndex 12500（控制栏之上、报错层之下）
+    biliLoadingLayerStyle: function () {
+      var r = this.embeddedVideoRect;
+      return {
+        position: 'fixed', top: r.top + 'px', left: r.left + 'px',
+        width: r.width + 'px', height: r.height + 'px', zIndex: 12500,
+        backgroundColor: 'transparent'
+      };
+    },
+    // ★ 内嵌报错层：铺满整屏（zIndex 12600），保证任何矩形换算异常时也能看见并点到按钮
+    biliErrorLayerStyle: function () {
+      return {
+        position: 'fixed', top: '0px', left: '0px', right: '0px', bottom: '0px',
+        width: '100%', height: '100%', zIndex: 12600,
+        backgroundColor: 'rgba(0,0,0,0.72)'
       };
     },
     hasVideoOwner: function () {
@@ -3809,6 +3858,18 @@ export default {
         this.loadDetailRelated(v);
         this.loadDetailPages(v);
       }
+    },
+    // ★ 内嵌报错层按钮：复制日志 / 确定（收掉报错回播放器）/ 关闭在模板里直接 closeVideoModal
+    biliCopyErrorLog: function () {
+      var p = this.$refs.videoPlayer;
+      if (p && typeof p.copyErrorLog === 'function') { try { p.copyErrorLog(); } catch (e) {} }
+    },
+    biliDismissError: function () {
+      var p = this.$refs.videoPlayer;
+      if (p && typeof p.closeErrorPopup === 'function') { try { p.closeErrorPopup(); } catch (e) {} }
+      // 播放器已卸载/拿不到实例时兜底：直接清本页状态，让控制栏回归
+      this.bCtrlState.errorPopup = false;
+      this.bCtrlState.errorPopupText = '';
     },
     closeVideoModal: function () {
       this.closeCommentImage();
@@ -7013,6 +7074,11 @@ export default {
   from { opacity: 0; transform: translateX(14px); }
   to { opacity: 1; transform: translateX(0); }
 }
+
+@keyframes biliEmbedSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 .p-title { color: #e3e3e3; font-size: 16px; font-weight: 600; margin-bottom: 8px; lines: 2; text-overflow: ellipsis; }
 .p-meta { color: #8e918f; font-size: 12px; margin-bottom: 12px; }
 .p-btns { flex-direction: row; }
@@ -7123,6 +7189,24 @@ export default {
 .bili-ctrl-pagepicker-item-text { color: #e3e3e3; font-size: 14px; lines: 1; text-overflow: ellipsis; }
 .bili-ctrl-pagepicker-close { height: 40px; justify-content: center; align-items: center; margin-top: 8px; }
 .bili-ctrl-pagepicker-close-text { color: #c2e7ff; font-size: 14px; }
+
+/* ===== 内嵌播放器加载层（页面根层，zIndex 12500，单类选择器） ===== */
+.bili-embed-loading { justify-content: center; align-items: center; }
+.bili-embed-loading-box { width: 132px; height: 96px; background-color: rgba(0,0,0,0.82); border-radius: 12px; justify-content: center; align-items: center; }
+.bili-embed-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: biliEmbedSpin 0.8s linear infinite; }
+.bili-embed-loading-txt { color: #e3e3e3; font-size: 13px; margin-top: 10px; }
+
+/* ===== 内嵌播放器报错层（页面根层，zIndex 12600，单类选择器） ===== */
+.bili-embed-error { justify-content: center; align-items: center; padding-left: 24px; padding-right: 24px; }
+.bili-embed-error-box { width: 100%; max-width: 560px; max-height: 90%; background-color: #1a1b1f; border-radius: 14px; padding: 16px; }
+.bili-embed-error-title { color: #ffd6db; font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+.bili-embed-error-scroll { width: 100%; max-height: 120px; margin-bottom: 12px; }
+.bili-embed-error-txt { color: #e3e3e3; font-size: 12px; line-height: 18px; }
+.bili-embed-error-actions { flex-direction: row; justify-content: flex-end; align-items: center; }
+.bili-embed-error-btn { height: 38px; padding-left: 18px; padding-right: 18px; margin-left: 10px; border-radius: 10px; background-color: #232428; justify-content: center; align-items: center; }
+.bili-embed-error-btn-primary { background-color: #004a77; }
+.bili-embed-error-btn-txt { color: #e3e3e3; font-size: 14px; }
+.bili-embed-error-btn-txt-primary { color: #c2e7ff; }
 
 
 /* ★ 本地歌单：歌单选择弹层 */
