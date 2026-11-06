@@ -46,8 +46,8 @@
         </div>
       </div>
 
-      <!-- Local (More) -->
-      <div class="nav-item" @click="goNav('local')" @tap="goNav('local')">
+      <!-- Local (More) —— 会员分级：简化版（Lite/Plus）隐藏 -->
+      <div class="nav-item" v-if="memberFull" @click="goNav('local')" @tap="goNav('local')">
         <div class="nav-icon-box">
           <image class="nav-icon" :src="require('../../res/bilis/more.png')" :style="{ opacity: isNavActive('local') ? 0 : 1 }"></image>
           <image class="nav-icon" :src="require('../../res/bilis/more_chose.png')" :style="{ opacity: isNavActive('local') ? 1 : 0 }"></image>
@@ -58,8 +58,8 @@
         </div>
       </div>
 
-      <!-- Mine -->
-      <div class="nav-item" @click="goNav('mine')" @tap="goNav('mine')">
+      <!-- Mine —— 会员分级：简化版（Lite/Plus）隐藏（B 站登录归完整页） -->
+      <div class="nav-item" v-if="memberFull" @click="goNav('mine')" @tap="goNav('mine')">
         <div class="nav-icon-box">
           <image class="nav-icon" :src="require('../../res/bilis/mine.png')" :style="{ opacity: isNavActive('mine') ? 0 : 1 }"></image>
           <image class="nav-icon" :src="require('../../res/bilis/mine_chose.png')" :style="{ opacity: isNavActive('mine') ? 1 : 0 }"></image>
@@ -678,7 +678,7 @@
 </template>
 
 <script>
-import { BILI_API_URL, lmCtxHas, lmCtxHotVideos, lmCtxRequest, lmCtxSearchVideos, lmHotVideos, lmRequest, lmSearchVideos, lmStreamToLegacy, lmV2Has, openKeyboard, probeLmV2, registerChunkBridge, setSugarCookieProvider, wrapSugarFetch } from '../../res/base.js';
+import { BILI_API_URL, MEMBER_STATUS_URL, getSugarCookie, lmCtxHas, lmCtxHotVideos, lmCtxRequest, lmCtxSearchVideos, lmHotVideos, lmRequest, lmSearchVideos, lmStreamToLegacy, lmV2Has, openKeyboard, probeLmV2, registerChunkBridge, setSugarCookieProvider, wrapSugarFetch } from '../../res/base.js';
 import { getUpstream, svcAppFromPayload } from '../../res/upstreams.js';
 import { lmV2Services } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
@@ -703,6 +703,11 @@ export default {
   data: function () {
     return {
       bridge: null, Fetch: null, Dbase: null, filesBridge: null,
+      // ★ 会员分级（2026-11-06）：true=完整哔哩页（Pro/Max/管理员/未知），
+      //   false=简化版（Lite/Plus：只有热门浏览+视频搜索，点视频直接跳全屏播放器，
+      //   无详情/评论/推荐/收藏/历史）。默认 true——查不到会员状态时按完整渲染，
+      //   免得网络抖动把付费用户锁成简化版（越权仍由 api 网关拦）。
+      memberFull: true,
       shell: null,
       baseUrl: BILI_API_URL,
       localBase: '/userdisk/Favorite/bili',
@@ -906,12 +911,18 @@ export default {
       return this.tab === 'hot' || this.tab === 'rcmd' || this.tab === 'feed';
     },
     homeSegs: function () {
-      return [{ k: 'hot', t: '热门' }, { k: 'rcmd', t: '推荐' }, { k: 'feed', t: '动态' }];
+      // ★ 会员分级（2026-11-06）：Lite/Plus 简化版只有「热门」（看视频+搜视频），
+      //   推荐/动态是 B 站登录后功能，归完整页（Pro/Max）
+      var segs = [{ k: 'hot', t: '热门' }];
+      if (this.memberFull) segs.push({ k: 'rcmd', t: '推荐' }, { k: 'feed', t: '动态' });
+      return segs;
     },
     localSegs: function () {
       return [{ k: 'downloads', t: '下载' }, { k: 'history', t: '历史' }, { k: 'fav_videos', t: '收藏' }, { k: 'fav_collections', t: '收藏合集' }, { k: 'local_sets', t: '我的集合' }];
     },
     searchTypes: function () {
+      // ★ 会员分级：简化版只搜视频（UP主/番剧入口归完整页）
+      if (!this.memberFull) return [{ k: 'video', t: '视频' }];
       return [{ k: 'video', t: '视频' }, { k: 'user', t: 'UP主' }, { k: 'bangumi', t: '番剧' }];
     },
     pageTitle: function () {
@@ -1172,6 +1183,7 @@ export default {
         self.updateCardLayout();
         self.measureViewportWidth();
         self.loadCredentials();
+        self.fetchMemberTier();
         self.loadSearchHistory();
         if (self.isLoggedIn) { self.tab = 'rcmd'; self.getRecommend(); }
         else { self.tab = 'hot'; self.getHot(); }
@@ -1194,8 +1206,13 @@ export default {
       return false;
     },
     goNav: function (navKey) {
+      // ★ 会员分级：简化版（Lite/Plus）只有 首页热门 + 搜索
+      if (!this.memberFull && (navKey === 'local' || navKey === 'mine')) {
+        this.showToast('完整功能需 Pro 会员', 1800);
+        return;
+      }
       if (navKey === 'home') {
-        if (this.isLoggedIn) {
+        if (this.isLoggedIn && this.memberFull) {
           // You could choose to go to feed or rcmd. Let's go to rcmd by default for home.
           this.goRcmd();
         } else {
@@ -1224,6 +1241,10 @@ export default {
     },
     goHomeSeg: function (k) {
       if (this.tab === k) return;
+      if (k !== 'hot' && !this.memberFull) {
+        this.showToast('完整功能需 Pro 会员', 1800);
+        return;
+      }
       if (k !== 'hot' && !this.isLoggedIn) {
         this.showToast('请先登录后使用推荐与动态');
         this.goNav('mine');
@@ -1245,6 +1266,75 @@ export default {
     },
 
     // ★ 底部通栏提示条（doge 统一，替代 $falcon.toast）
+    // ★ 会员分级（2026-11-06）：拉砂糖会员状态定 UI 档位。
+    //   power==1 / pro / max → 完整页；lite / plus → 简化版（看视频+搜视频）。
+    //   任何失败（网络/未登录砂糖云/解析异常）都保持完整页，越权由 api 网关兜底。
+    fetchMemberTier: function () {
+      var self = this;
+      if (!self.Fetch) return;
+      var ck = '';
+      try { ck = getSugarCookie(); } catch (e) { ck = ''; }
+      if (!ck) return;  // 未登录砂糖云：保持完整页（网关会拦并提示登录）
+      var p;
+      try {
+        p = self.Fetch.fetch(MEMBER_STATUS_URL, {
+          method: 'POST', timeout: 10,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: ck })
+        });
+      } catch (e) { return; }
+      if (!p || typeof p.then !== 'function') return;
+      p.then(function (res) {
+        try {
+          if (!res || !res.ok) return;
+          var data = JSON.parse(self.resText(res));
+          if (!data || data.code !== 1 || !data.data) return;
+          var d = data.data;
+          var full = true;
+          if (String(d.power || '0') !== '1') {
+            var plan = String(d.plan || '').toLowerCase();
+            // 只有明确的 lite/plus 且在有效期内才降级；过期/未知套餐一律完整页
+            if (d.active && (plan === 'lite' || plan === 'plus')) full = false;
+          }
+          if (full === self.memberFull) return;
+          self.memberFull = full;
+          if (!full) {
+            // 已停在推荐/动态/收藏/我的 → 踢回热门
+            var t = self.tab;
+            if (t === 'rcmd' || t === 'feed' || t === 'local' || t === 'local_set'
+                || t === 'mine' || t === 'history' || t === 'fav_folders' || t === 'fav_videos') {
+              self.tab = 'hot';
+              if (t !== 'local' && t !== 'local_set') self.getHot();
+            }
+            self.showToast('当前套餐为看视频 + 搜视频，完整功能需 Pro 会员', 2600);
+          }
+        } catch (e) {}
+      }, function () {});
+    },
+    // ★ 简化版直播放：不进详情弹窗，拉到地址直接跳全屏 tools_video 播放器
+    simplifiedPlay: function (v) {
+      var self = this;
+      if (!self.Fetch || !v || !v.bvid) return;
+      self.showToast('正在获取播放地址...', 1200);
+      var body = { bvid: v.bvid, page_index: Number(v.page_index) || 0, force_quality: 16 };
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      p.then(function (res) {
+        if (!res || !res.ok) { self.showToast('获取播放地址失败（HTTP ' + (res ? res.status : 0) + '）', 2200); return; }
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { data = null; }
+        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
+          self.showToast('无播放地址', 2000); return;
+        }
+        try {
+          var falcon = (typeof $falcon !== 'undefined') ? $falcon : self.$falcon;
+          falcon.navTo('tools_video', { path: data.data.play_url, title: v.title || '' });
+        } catch (e) { self.showToast('打开播放器失败', 2000); }
+      }, function () { self.showToast('网络错误或超时', 2000); });
+    },
     showToast: function (msg, ms) {
       var self = this;
       this.toastMsg = msg || '';
@@ -2929,7 +3019,10 @@ export default {
       this.listNoMore = false;
     },
 
-    setSearchType: function (t) { this.searchType = t; },
+    setSearchType: function (t) {
+      if (!this.memberFull && t !== 'video') { this.showToast('完整功能需 Pro 会员', 1800); return; }
+      this.searchType = t;
+    },
     onSearchBtnClick: function () { this.doSearch(); },
     onHistoryClick: function (idx) {
       var kw = this.searchHistory[idx];
@@ -3648,6 +3741,16 @@ export default {
     onCardClick: function (v) {
       if (this.showModal) return;
       if (!v) return;
+      // ★ 会员分级（2026-11-06）：简化版（Lite/Plus）不进详情弹窗——
+      //   普通视频直接拉播放地址跳全屏播放器；UP主/番剧/合集卡提示升级。
+      if (!this.memberFull) {
+        if (v.is_user || v.is_fav_folder || v.is_bangumi) {
+          this.showToast('完整功能需 Pro 会员', 1800);
+          return;
+        }
+        this.simplifiedPlay(v);
+        return;
+      }
       // ★ 多选模式：点击=勾选/取消，不开详情
       if (this.selMode && this.isSelContext()) { this.selToggle(v); return; }
       // ★ 推荐连播链（1.21.34）：非链内入口（列表/搜索/历史等直点）= 新链起点；
