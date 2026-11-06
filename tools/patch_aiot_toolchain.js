@@ -69,7 +69,8 @@ const requestedNativeTarget = String(
   process.env.LOLIAPP_NATIVE_TARGET ||
   (process.env.ISCVI === 'true' ? 'cvi' : 'x7')
 ).toLowerCase();
-if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6' && requestedNativeTarget !== 'cvi') {
+if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6' &&
+    requestedNativeTarget !== 'cvi' && requestedNativeTarget !== 'cva') {
   throw new Error('Unsupported native target: ' + requestedNativeTarget);
 }
 const nativeSource = path.join(
