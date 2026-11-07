@@ -538,7 +538,7 @@ import {
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, pushDesktopNotification, SHOP_LIST_URL } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion, isCvi, isRka } from '../../res/version.js';
 import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 import KeyboardComp from '../tools/keyboard.vue';
@@ -2815,12 +2815,14 @@ export default {
         this.logDesktopTrace('initQQBackground_end');
         // ★ 不再写 this.qqBgRunning = true，改用 computed 自动判断
       }
-      if (this.initChatyBackground) {
+      if (this.initChatyBackground && !isRka) {
+        // RKA（RV1106/uClibc）：原生 Chaty 引擎 WS 连接必 SIGABRT（11-07 core 实锤），
+        // 桌面后台不启动；chatyBgEnabled 恒 false，自动重连路径也不会触发
         this.logDesktopTrace('initChatyBackground_begin');
         this.initChatyBackground(M);
         this.logDesktopTrace('initChatyBackground_end');
       }
-      if (this.initRccwsBackground) {
+      if (this.initRccwsBackground && !isRka) {
         this.logDesktopTrace('initRccwsBackground_begin');
         this.initRccwsBackground(M);
         this.logDesktopTrace('initRccwsBackground_end');
@@ -3241,7 +3243,31 @@ export default {
       }
       this.updateStep = 'checking';
       var self = this;
-      
+
+      if (isRka) {
+        // RKA（RV1106/uClibc）：$Fetch 原生 curl 线程必 SIGABRT（11-07 多个 core 证实），
+        // 检查更新改走 Shell.exec 的独立 curl 二进制（pensh 同链路实测可用）
+        try {
+          var sr = (this.Shell && this.Shell.exec) ? this.Shell.exec('curl -s -m 8 ' + APP_VERSION2_URL) : null;
+          var sjson = (sr && sr.code === 0 && sr.output) ? JSON.parse(sr.output) : null;
+          var sVer = sjson ? sjson.version_rka : null;
+          if (sVer && this.isNewerVersion(sVer, this.appVersion)) {
+            this.latestVersion = sVer;
+            if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(sVer);
+            this.startDownload(hooks);
+          } else {
+            this.updateStep = 'idle';
+            if (typeof hooks.onLatest === 'function') hooks.onLatest(sVer);
+            if (!isSilent && typeof $falcon !== 'undefined') $falcon.toast(sVer ? '已经是最新版本' : '检查更新失败');
+          }
+        } catch (e) {
+          this.updateStep = 'idle';
+          if (!isSilent && typeof $falcon !== 'undefined') $falcon.toast('检查更新失败');
+          if (typeof hooks.onError === 'function') hooks.onError();
+        }
+        return;
+      }
+
       this.$Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 })
         .then(function(res) {
           self.logDesktopTrace('checkUpdate_fetch_resolved', 'ok=' + (!!(res && res.ok)));
@@ -3249,7 +3275,7 @@ export default {
             var jsonStr = res.body || res.data;
             if (!jsonStr && typeof res.text === 'function') jsonStr = res.text();
             var json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-            var latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+            var latestVer = json ? (isCvi ? json.version_cvi : (isRka ? json.version_rka : json.version)) : null;
             if (json && latestVer) {
               if (self.isNewerVersion(latestVer, self.appVersion)) {
                 self.latestVersion = latestVer;
@@ -3296,7 +3322,7 @@ export default {
         }
         this.updateStep = 'downloading';
         this.updateProgress = 0;
-        var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+        var fileName = (isCvi ? 'cvi_v' : (isRka ? 'rka_v' : 'loli_v')) + this.latestVersion + '.amr';
         var downloadUrl = createAppDownloadUrl(fileName);
         this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
         var self = this;
@@ -3335,7 +3361,7 @@ export default {
       }
       this.updateStep = 'downloading';
       this.updateProgress = 0;
-      var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+      var fileName = (isCvi ? 'cvi_v' : (isRka ? 'rka_v' : 'loli_v')) + this.latestVersion + '.amr';
       var downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
       var self = this;

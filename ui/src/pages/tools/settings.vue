@@ -732,7 +732,7 @@ import {
   createAppDownloadUrl,
   openKeyboard
 } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion, isCvi, isRka } from '../../res/version.js';
 import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 
 export default {
@@ -2401,7 +2401,7 @@ export default {
           let jsonStr = res.body || res.data;
           if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
           let json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-          let latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+          let latestVer = json ? (isCvi ? json.version_cvi : (isRka ? json.version_rka : json.version)) : null;
           if (json && latestVer) {
             this.latestVersion = latestVer;
             if (this.isNewerVersion(this.latestVersion, this.currentVersion)) {
@@ -2451,7 +2451,7 @@ export default {
 
     startDownload() {
       if (!this.shell) return;
-      const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
+      const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : (isRka ? `rka_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`);
       const downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
       this.updateStep = 'downloading';

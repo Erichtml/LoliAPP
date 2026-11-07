@@ -1,3 +1,13 @@
+import { appid } from './version.js';
+
+
+// RKA（RV1106/uClibc）线：应用内 libcurl+OpenSSL 一碰 https 即 abort（真机 11-07
+// core 证实 SIGABRT），这里把所有云端 URL 静默降级为 http（服务器 80 全通）。
+const IS_RKA_LINE = appid === '8001687764241358';
+function httpDegrade(u) {
+  return IS_RKA_LINE ? String(u).replace(/^https:\/\//, 'http://') : u;
+}
+
 function joinUrl(baseUrl, path) {
   return baseUrl + path;
 }
@@ -95,13 +105,13 @@ export let API_BASE_URL = '';
 export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
-export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
+export const AUTH_API_BASE_URL = httpDegrade('https://auth.loliyc.com/api');
 // 2026-10-05（临时）：更新分发走自有商店站（旧站 /a/posc 目录布局，
 // 契约与静态文件同目录；2026-10-15 域名 loliyo.cc 到期，已迁 sq.loliyc.com）。
 // kashic（sq.kashic.cn/p/loliapp）仍是上游事实源，
 // 要切回去把这两个常量改回 kashic 地址即可。
-export const APP_UPDATE_BASE_URL = 'https://sq.loliyc.com/a/posc';
-export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyc.com/a/posc';
+export const APP_UPDATE_BASE_URL = httpDegrade('https://sq.loliyc.com/a/posc');
+export const APP_UPDATE_FILES_BASE_URL = httpDegrade('https://sq.loliyc.com/a/posc');
 // 遗留口径（version.json 与 tools/update.vue 的下载）与静态文件同址。
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
@@ -158,14 +168,14 @@ export const MEMBER_REDEEM_URL = joinUrl(AUTH_API_BASE_URL, '/member_redeem');
 
 // 砂糖云充值（pay.loliyc.com）：create 走 cookie 鉴权 + device=pc 强制拿二维码；
 // order 是公开轮询端点（status 0=待支付 1=成功）
-export const PAY_API_BASE_URL = 'https://pay.loliyc.com/api';
+export const PAY_API_BASE_URL = httpDegrade('https://pay.loliyc.com/api');
 export const PAY_CREATE_URL = PAY_API_BASE_URL + '/pay/create';
 export const PAY_ORDER_URL = PAY_API_BASE_URL + '/order/';
 
 // 砂糖云 STC 网关（AI 酒馆联网版：OpenAI 兼容对话 + 云端同步）
 // 鉴权 = 设置页登录的会话 cookie（sys_login_session.cookie）当 Bearer
 export const LOGIN_SESSION_KEY = 'sys_login_session';
-export const STC_BASE_URL = 'https://stc.loliyc.com';
+export const STC_BASE_URL = httpDegrade('https://stc.loliyc.com');
 export const STC_API_BASE_URL = STC_BASE_URL + '/v1';
 export const STC_USER_INFO_URL = STC_BASE_URL + '/user/info';
 export const STC_SYNC_STATE_URL = STC_BASE_URL + '/sync/state';
@@ -195,8 +205,8 @@ function applyNetworkRouteConfig(mode) {
   CHATY_API_URL = API_BASE_URL;
   // 兜底头像必须全端同源：手机 Chaty 用的是 api.loliyc.com，若按线路取
   // 重庆 183 的 /avatar，两个实例各自随机出图，同一用户两端头像不一致。
-  CHATY_AVATAR_URL = 'https://api.loliyc.com/avatar';
-  CHATY_WS_URL = config.chatyWsUrl;
+  CHATY_AVATAR_URL = httpDegrade('https://api.loliyc.com/avatar');
+  CHATY_WS_URL = config.chatyWsUrl.replace(/^wss:/, 'ws:');
 }
 
 export function setActiveNetworkRoute(mode) {
@@ -210,7 +220,7 @@ applyNetworkRouteConfig(ACTIVE_NETWORK_ROUTE_MODE);
 // 主人定：LoliAPP 本体的 B 站内容固定走 api.loliyc.com，不随网络线路切换。
 // BILI_API_URL 仅被哔哩页（apps/bilis.vue）与内嵌播放器（tools/video.vue）消费，
 // chaty/auth 等其余模块走自己的 API_BASE_URL，不受影响。
-BILI_API_URL = 'https://api.loliyc.com';
+BILI_API_URL = httpDegrade('https://api.loliyc.com');
 
 // ===== LoliOpen v2 请求层（自 LoliMedia base.js 移植；本体固定官方线、无密钥）=====
 // 固定官方线不配 key：lmV2Has 恒 false，哔哩页整体回落免鉴权旧端点（/bili/*），
