@@ -1648,11 +1648,15 @@ export default {
         var st = this.readDesktopPlayerState();
         if (st && st.nowPlaying && !st.nowPlaying.pageOwn) {
           try {
-            this.Fetch.fetch('http://127.0.0.1:18093/lmc/queue', {
-              method: 'POST', timeout: 3,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'stop_bg' })
-            }).catch(function () {});
+            var selfSt = this;
+            var stopAt = function (port) {
+              return selfSt.Fetch.fetch('http://127.0.0.1:' + port + '/lmc/queue', {
+                method: 'POST', timeout: 3,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'stop_bg' })
+              });
+            };
+            stopAt(18090).catch(function () { try { stopAt(18093).catch(function () {}); } catch (e2) {} });
           } catch (e) {}
         }
         this.stopBiliBackgroundAudio();
@@ -1704,15 +1708,25 @@ export default {
       // 铁律：数据通信用 cpp 层 HTTP（18093 /lmc/queue，POST body JSON）
       var self2 = this;
       // ★ v1.22.4 超时压到 2.5s：引擎服务不在时尽快兜底，别让用户干等 5 秒
-      this.Fetch.fetch('http://127.0.0.1:18093/lmc/queue', {
-        method: 'POST', timeout: 2.5,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: startIndex > 0 ? 'play_list_at' : 'play_list',
-          list: songs, index: startIndex,
-          mode: this.autoPlayMode === 'random' ? 'random' : 'seq'
-        })
+      // ★ 2026-11-07：LoliAPP 2.0.98 起本体播控并入唯一 18090 服务（原生
+      // HttpServer 单例），先打 18090，未起再退 18093（LoliMedia 引擎，老版本）
+      var payload = JSON.stringify({
+        action: startIndex > 0 ? 'play_list_at' : 'play_list',
+        list: songs, index: startIndex,
+        mode: this.autoPlayMode === 'random' ? 'random' : 'seq'
+      });
+      var post = function (port) {
+        return self2.Fetch.fetch('http://127.0.0.1:' + port + '/lmc/queue', {
+          method: 'POST', timeout: 2.5,
+          headers: { 'Content-Type': 'application/json' },
+          body: payload
+        });
+      };
+      post(18090).then(function (res) {
+        if (res && res.ok) { self2.showToast('后台听已交给引擎，稍等出声'); return null; }
+        return post(18093);
       }).then(function (res) {
+        if (res === null) return;
         if (res && res.ok) { self2.showToast('后台听已交给引擎，稍等出声'); return; }
         self2.startCollectionBgFallback(songs, 'HTTP ' + (res ? res.status : '?'), startIndex);
       }).catch(function () { self2.startCollectionBgFallback(songs, '引擎服务不可用', startIndex); });

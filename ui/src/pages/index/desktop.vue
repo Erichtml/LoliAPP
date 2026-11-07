@@ -1288,6 +1288,16 @@ export default {
         try { r2 = this.kbHttpServer.start({ port: 18090, bind: '127.0.0.1' }); } catch (e1) { r2 = null; }
         if (r2 !== false) {
           this._kbStartOk = true;
+          // 2.0.99：retry 也要重挂回调——回调是进程级全局唯一，被别人 setEventCallback
+          // 顶掉后再重新 start 不会自动恢复，/shot /mt 会静默 404。
+          var selfR = this;
+          try {
+            this.kbHttpServer.setEventCallback(function (events) {
+              try {
+                for (var i = 0; i < (events ? events.length : 0); i++) selfR.onKbHttpEvent(events[i]);
+              } catch (e2) {}
+            });
+          } catch (e4) {}
           this.kbDbg({ k: 'startok', via: 'retry' });
         } else {
           this._kbStartFails = (this._kbStartFails || 0) + 1;
@@ -1327,6 +1337,7 @@ export default {
         return;
       }
       this.kbHttpServer = srv;
+      this.lmcHttpServer = srv;   // 2026-11-07：原生 HttpServer 单例，/lmc* 并入同一服务
       var started = null;
       try { started = srv.start({ port: 18090, bind: '127.0.0.1' }); } catch (e1) { started = null; }
       this._kbStartOk = started !== false;
@@ -1405,6 +1416,12 @@ export default {
         // ★ v2.0.61 跨应用相册选图 API：与 /kb 同语义（长轮询挂起到选择完成），
         // 但弹层是整块相册 UI，浮在调用方应用上方，零应用切换
         this.handleGlHttp(evt, q);
+        return;
+      }
+      if (path === '/lmc' || path === '/lmc/cmd' || path === '/lmc/queue') {
+        // ★ 2026-11-07 播控路由并入统一 18090 服务：原生 HttpServerEngine 是
+        // 进程级单例，第二个 start(18093) 会把 18090 顶掉（见 startLmcHttpServer）
+        this.onLmcHttpEvent(evt);
         return;
       }
       if (path !== '/kb') {
@@ -2815,14 +2832,14 @@ export default {
         this.logDesktopTrace('initQQBackground_end');
         // ★ 不再写 this.qqBgRunning = true，改用 computed 自动判断
       }
-      if (this.initChatyBackground && !isRka) {
+      if (this.initChatyBackground) {
         // RKA（RV1106/uClibc）：原生 Chaty 引擎 WS 连接必 SIGABRT（11-07 core 实锤），
         // 桌面后台不启动；chatyBgEnabled 恒 false，自动重连路径也不会触发
         this.logDesktopTrace('initChatyBackground_begin');
         this.initChatyBackground(M);
         this.logDesktopTrace('initChatyBackground_end');
       }
-      if (this.initRccwsBackground && !isRka) {
+      if (this.initRccwsBackground) {
         this.logDesktopTrace('initRccwsBackground_begin');
         this.initRccwsBackground(M);
         this.logDesktopTrace('initRccwsBackground_end');
@@ -2875,48 +2892,29 @@ export default {
     //                          body JSON {action:'play_list'|'stop_bg', list, mode}
     // jsapi HttpServer（$falcon.jsapi 探测 + bridge 导出兜底），tick 驱动自愈。
     // 注：若 LoliMedia（尾9）同时在跑，两端抢绑 18093——先绑定者服务，协议一致。
+    // ★ 2026-11-07 修「截屏预览/长按 HOME 面板显示不出来」：
+    // 原生 HttpServerEngine 是进程级单例（HttpServerEngine::s_instance），Start()
+    // 端口不同会先 Stop() 旧服务，setEventCallback 也是全局唯一——2.0.89 引入
+    // 18093 播控服务后，18090(kb/shot/mt/mc/clip/gl) 与 18093(lmc) 互相抢绑，
+    // 谁后起谁活。18093 一旦赢，/shot /mt 没有文件兜底 → 截屏预览和长按面板
+    // 完全静默（/kb /mc /clip /gl 有文件兜底所以不易察觉）。
+    // 现统一只用 18090 一个服务，/lmc* 路由由 onKbHttpEvent 分发；
+    // 每 3s 顺带校验引擎端口，被抢绑就抢回来（防以后又有人加第二个服务）。
     startLmcHttpServer() {
-      if (this.lmcHttpServer) {
-        if (this._lmcStartOk) return;
-        var r2 = null;
-        try { r2 = this.lmcHttpServer.start({ port: 18093, bind: '127.0.0.1' }); } catch (e1) { r2 = null; }
-        if (r2 !== false) this._lmcStartOk = true;
-        return;
+      var srv = this.kbHttpServer;
+      if (srv && typeof srv.getState === 'function') {
+        var st = null;
+        try { st = srv.getState(); } catch (e0) { st = null; }
+        // 2.0.99：running=false 时 port 仍保留旧值，只看端口会漏掉「服务被停掉」
+        // 这一路（框架 Stop/ForceRelease 后 JS 侧句柄还在）。端口不对或没在跑都
+        // 标脏，让 startKbHttpServer 的 retry 分支重新 start 并重挂事件回调。
+        if (!st || st.running !== true || Number(st.port) !== 18090) this._kbStartOk = false;
       }
-      var srv = null;
-      try {
-        if (typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi) {
-          srv = $falcon.jsapi.HttpServer || $falcon.jsapi.httpserver || null;
-        }
-      } catch (e) {}
-      if (!srv) {
-        var M2 = null;
-        try { M2 = require('bridge'); } catch (e8) {}
-        if (!M2) { try { M2 = (typeof bridge !== 'undefined') ? bridge : null; } catch (e9) {} }
-        if (M2 && M2.default) M2 = M2.default;
-        srv = M2 ? (M2.HttpServer || M2.httpserver || null) : null;
-      }
-      if (typeof srv === 'function') {
-        var inst = null;
-        try { inst = new srv(); } catch (e0) {}
-        if (inst && typeof inst.start === 'function') srv = inst;
-      }
-      if (!srv || typeof srv.start !== 'function' || typeof srv.setEventCallback !== 'function') return;
-      this.lmcHttpServer = srv;
-      var started = null;
-      try { started = srv.start({ port: 18093, bind: '127.0.0.1' }); } catch (e1) { started = null; }
-      this._lmcStartOk = started !== false;
-      var self = this;
-      try {
-        srv.setEventCallback(function (events) {
-          try {
-            for (var i = 0; i < (events ? events.length : 0); i++) self.onLmcHttpEvent(events[i]);
-          } catch (e2) {}
-        });
-      } catch (e3) {}
+      this.startKbHttpServer();
+      if (this.kbHttpServer) this.lmcHttpServer = this.kbHttpServer;
     },
     lmcHttpRespond(id, status, obj) {
-      var srv = this.lmcHttpServer;
+      var srv = this.lmcHttpServer || this.kbHttpServer;
       if (!srv || typeof srv.respond !== 'function') return;
       try { srv.respond(id, status, JSON.stringify(obj || {}), 'application/json'); } catch (e) {}
     },

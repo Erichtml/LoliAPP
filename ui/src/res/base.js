@@ -3,7 +3,7 @@ import { appid } from './version.js';
 
 // RKA（RV1106/uClibc）线：应用内 libcurl+OpenSSL 一碰 https 即 abort（真机 11-07
 // core 证实 SIGABRT），这里把所有云端 URL 静默降级为 http（服务器 80 全通）。
-const IS_RKA_LINE = appid === '8001687764241358';
+const IS_RKA_LINE = appid === '8001687764241341';
 function httpDegrade(u) {
   return IS_RKA_LINE ? String(u).replace(/^https:\/\//, 'http://') : u;
 }
