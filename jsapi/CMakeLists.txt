@@ -107,16 +107,27 @@ set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 # 根据目标架构选择源码/头文件目录
 #   aarch64 (x7/rk)  → src/
 #   arm     (a6/s6)  → src/ 打底 + src_s6/ 同名覆盖/追加
+#   arm rka (RV1106 uClibc) → src/ 打底 + src_rka/ 覆盖（独立 Audio 引擎、
+#                            RKA 专用 SysVolume/AudioOutputManager；传 -DPLATFORM=rka 启用）
+#   不传 -DPLATFORM 时，arm 走默认 src_s6（CVI/a6），aarch64 走 src；既有构建零影响。
+if(NOT DEFINED PLATFORM)
+    set(PLATFORM "")
+endif()
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
     set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src")
     message("📁 源码目录: src/ (x7/rk, aarch64)")
     include_directories(${JSAPI_SRC_DIR})
+elseif(PLATFORM STREQUAL "rka")
+    set(JSAPI_BASE_DIR     "${CMAKE_SOURCE_DIR}/src")
+    set(JSAPI_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/src_rka")
+    message("📁 源码目录: src/ 打底 + src_rka/ 覆盖 (rka, armv7 uClibc)")
+    include_directories(${JSAPI_PLATFORM_DIR} ${JSAPI_BASE_DIR})
 else()
-    set(JSAPI_BASE_DIR "${CMAKE_SOURCE_DIR}/src")
-    set(JSAPI_S6_DIR   "${CMAKE_SOURCE_DIR}/src_s6")
+    set(JSAPI_BASE_DIR     "${CMAKE_SOURCE_DIR}/src")
+    set(JSAPI_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/src_s6")
     message("📁 源码目录: src/ 打底 + src_s6/ 覆盖 (a6/s6, arm)")
     # s6 头文件优先，确保 Video.h/Fetch.hpp 等覆盖 x7 版本
-    include_directories(${JSAPI_S6_DIR} ${JSAPI_BASE_DIR})
+    include_directories(${JSAPI_PLATFORM_DIR} ${JSAPI_BASE_DIR})
 endif()
 
 include_directories(${DEPS_ROOT}/include)
@@ -125,7 +136,7 @@ include_directories(${RIME_DEPS_ROOT}/include)
 # 项目本地库，只在项目目录找，不碰工具链系统库
 find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
-if(DETECTED_PROCESSOR STREQUAL "aarch64")
+if(DETECTED_PROCESSOR STREQUAL "aarch64" OR PLATFORM STREQUAL "rka")
     find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
@@ -177,20 +188,32 @@ if(DETECTED_PROCESSOR STREQUAL "aarch64")
     # RimeIme 已合并进 Spell，排除独立 RimeIme 目录避免符号冲突
     file(GLOB_RECURSE RIME_IME_SOURCES "${JSAPI_SRC_DIR}/RimeIme/*.cpp")
     list(REMOVE_ITEM SOURCES ${RIME_IME_SOURCES})
+elseif(PLATFORM STREQUAL "rka")
+    file(GLOB_RECURSE BASE_SOURCES     "${JSAPI_BASE_DIR}/*.cpp")
+    file(GLOB_RECURSE PLATFORM_SOURCES "${JSAPI_PLATFORM_DIR}/*.cpp")
+    # rka 保留 Spell（src/Spell/*.cpp 需 uClibc librime，RIME_DEPS_ROOT 指向 deps/a6/rime）
+    file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
+    # 平台同名文件覆盖 src 版本
+    foreach(PLATFORM_FILE ${PLATFORM_SOURCES})
+        file(RELATIVE_PATH REL_PATH "${JSAPI_PLATFORM_DIR}" "${PLATFORM_FILE}")
+        list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/${REL_PATH}")
+    endforeach()
+    set(SOURCES ${BASE_SOURCES} ${PLATFORM_SOURCES})
 else()
-    file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
-    file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
+    file(GLOB_RECURSE BASE_SOURCES     "${JSAPI_BASE_DIR}/*.cpp")
+    file(GLOB_RECURSE PLATFORM_SOURCES "${JSAPI_PLATFORM_DIR}/*.cpp")
     # s6/a6 的 deps 没有 librime 依赖，排除 RimeIme 和 Spell（含 Rime）目录
     file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
     list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
     file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_BASE_DIR}/Spell/*.cpp")
     list(REMOVE_ITEM BASE_SOURCES ${LEGACY_SPELL_SOURCES})
-    # src_s6 同名文件覆盖 src 版本
-    foreach(S6_FILE ${S6_SOURCES})
-        file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
+    # 平台同名文件覆盖 src 版本（src_s6 或 src_rka）
+    foreach(PLATFORM_FILE ${PLATFORM_SOURCES})
+        file(RELATIVE_PATH REL_PATH "${JSAPI_PLATFORM_DIR}" "${PLATFORM_FILE}")
         list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/${REL_PATH}")
     endforeach()
-    set(SOURCES ${BASE_SOURCES} ${S6_SOURCES})
+    set(SOURCES ${BASE_SOURCES} ${PLATFORM_SOURCES})
 endif()
 add_library(${LIB_NAME} SHARED ${SOURCES})
 
@@ -219,7 +242,26 @@ target_link_libraries(${LIB_NAME} PRIVATE
 )
 
 # 交叉编译链接器参数：禁用 LTO 插件 + 指定 sysroot（-Wl, 确保透传到 ld）
-target_link_options(${LIB_NAME} PRIVATE
-    -fno-use-linker-plugin
-    -Wl,--sysroot=${CMAKE_SYSROOT}
-)
+# rka（uClibc 动态链 libstdc++）需 -Bsymbolic-functions：作用域里还有设备自带的 libstdc++（GCC 9）
+# 同名符号，默认会优先命中它——而我们要的是 .so 自带那份。仅 rka 启用，不影响 x7/s6 既有构建。
+if(PLATFORM STREQUAL "rka")
+    target_link_options(${LIB_NAME} PRIVATE
+        -fno-use-linker-plugin
+        -Wl,-Bsymbolic-functions
+        -Wl,--sysroot=${CMAKE_SYSROOT}
+    )
+else()
+    target_link_options(${LIB_NAME} PRIVATE
+        -fno-use-linker-plugin
+        -Wl,--sysroot=${CMAKE_SYSROOT}
+    )
+endif()
+
+# 静态链 libstdc++/libgcc（适配老运行时设备）。
+# rka（RV1106 uClibc）必须动态链设备自带 libstdc++（6.0.28）——静态链版首次网络请求后
+# SIGABRT（uClibc 1.0.30 工具链 vs 1.0.43 设备 malloc 校验炸），故 rka 构建传 -DLOLI_STATIC_LIBSTDCXX=OFF。
+# 默认 OFF 保持既有 x7/s6 构建零影响（不加 -static-libstdc++ 标志=工具链默认动态）。
+option(LOLI_STATIC_LIBSTDCXX "Statically link libstdc++/libgcc for devices with an older runtime" OFF)
+if(LOLI_STATIC_LIBSTDCXX)
+    target_link_options(${LIB_NAME} PRIVATE -static-libstdc++ -static-libgcc)
+endif()

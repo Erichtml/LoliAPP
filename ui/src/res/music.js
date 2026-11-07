@@ -82,6 +82,125 @@ export const musicMixin = {
       return this.normalizeDurationToMs(song.duration_ms || song.duration);
     },
 
+    // 双后端适配器：优先独立音频引擎（Audio ffmpeg→PCM→ALSA 独立管线），回退 Video bridge 音频。
+    // __audioBackend 标记供 startAudioPlayback 决定是否走“先下载再播”防抖链路。
+    createMusicAudioAdapter(audio, video) {
+      var backend = audio || video;
+      if (!backend) return null;
+      return {
+        __audioBackend: !!audio,
+        play: function (url) {
+          if (audio && typeof audio.play === 'function') return audio.play(url);
+          if (video && typeof video.playAudio === 'function') return video.playAudio(url);
+          return false;
+        },
+        playAudio: function (url, durationMs) {
+          if (audio && typeof audio.play === 'function') return audio.play(url, durationMs);
+          if (video && typeof video.playAudio === 'function') return video.playAudio(url, durationMs);
+          return false;
+        },
+        pauseAudio: function () {
+          if (audio && typeof audio.pause === 'function') return audio.pause();
+          if (video && typeof video.pauseAudio === 'function') return video.pauseAudio();
+        },
+        resumeAudio: function () {
+          if (audio && typeof audio.resume === 'function') return audio.resume();
+          if (video && typeof video.resumeAudio === 'function') return video.resumeAudio();
+        },
+        stopAudio: function () {
+          if (audio && typeof audio.stop === 'function') return audio.stop();
+          if (video && typeof video.stopAudio === 'function') return video.stopAudio();
+        },
+        seekAudio: function (ms) {
+          if (audio && typeof audio.seek === 'function') return audio.seek(ms);
+          if (video && typeof video.seekAudio === 'function') return video.seekAudio(ms);
+        },
+        getAudioInfo: function () {
+          if (audio && typeof audio.getState === 'function') return audio.getState();
+          if (video && typeof video.getAudioInfo === 'function') return video.getAudioInfo();
+          return null;
+        },
+        isAudioPlaying: function () {
+          if (audio && typeof audio.getState === 'function') {
+            var state = audio.getState();
+            return !!(state && state.playing && !state.paused);
+          }
+          if (video && typeof video.isAudioPlaying === 'function') return video.isAudioPlaying();
+          return false;
+        },
+        setAudioVolume: function (vol) {
+          if (audio && typeof audio.setVolume === 'function') return audio.setVolume(vol);
+          if (video && typeof video.setAudioVolume === 'function') return video.setAudioVolume(vol);
+        },
+        setAudioOutput: function (device) {
+          if (audio && typeof audio.setAudioOutput === 'function') return audio.setAudioOutput(device);
+          return false;
+        },
+        listAudioDevices: function () {
+          if (audio && typeof audio.listAudioDevices === 'function') return audio.listAudioDevices();
+          return [];
+        },
+        setPlaybackRate: function (rate) {
+          if (video && typeof video.setPlaybackRate === 'function') return video.setPlaybackRate(rate);
+          return false;
+        },
+        pollMediaKeys: function () {
+          if (video && typeof video.pollMediaKeys === 'function') return video.pollMediaKeys();
+          return [];
+        }
+      };
+    },
+
+    // 先下载到本地再播（嵌入式设备防抖动）：Fetch.downloadToFile → 轮询 → Audio.play(本地)
+    // 失败自动降级为直连远程 URL。onProgress 可选 (pct) => void
+    playWithCache(url, onProgress, onDone) {
+      var self = this;
+      var audio = this.$videoPlayer;
+      if (!audio) return false;
+      if (!this.$Fetch || typeof this.$Fetch.downloadToFile !== 'function' || typeof audio.play !== 'function') {
+        return false; // 无法缓存，调用方走直连
+      }
+      var tmpDir = '/tmp/loli/music-tmp';
+      var ext = 'mp3';
+      try {
+        var u = String(url).split('?')[0].split('#')[0];
+        var ei = u.lastIndexOf('.');
+        if (ei > 0) { var e = u.substring(ei + 1).toLowerCase(); if (e.length >= 2 && e.length <= 5) ext = e; }
+      } catch (e) {}
+      var tmpFile = tmpDir + '/' + (this.nowPlaying.song_mid || 'tmp') + '.' + ext;
+      try {
+        var shell = this.$bridge && this.$bridge.Shell;
+        if (shell && typeof shell.exec === 'function') shell.exec('mkdir -p "' + tmpDir + '"');
+      } catch (e) {}
+      if (typeof onProgress === 'function') onProgress(0);
+      var handle = this.$Fetch.downloadToFile(url, tmpFile, { timeout: 120 });
+      var timer = null;
+      var finished = false;
+      var finish = function (ok) {
+        if (finished) return;
+        finished = true;
+        if (timer) clearInterval(timer);
+        try { handle && handle.destroy(); } catch (e) {}
+        if (ok) { audio.play(tmpFile, 0); if (typeof onDone === 'function') onDone(tmpFile); }
+        else { audio.play(url, 0); if (typeof onDone === 'function') onDone(url); }
+      };
+      timer = setInterval(function () {
+        try {
+          var events = handle.poll ? (handle.poll() || []) : [];
+          for (var i = 0; i < events.length; i++) {
+            var evt = events[i];
+            if (evt.type === 'progress') {
+              var pct = evt.total > 0 ? Math.floor(evt.downloaded / evt.total * 100) : null;
+              if (typeof onProgress === 'function') onProgress(pct);
+            } else if (evt.type === 'done') { finish(true); return; }
+            else if (evt.type === 'error') { finish(false); return; }
+          }
+          if (handle.isFinished && handle.isFinished()) { finish(true); return; }
+        } catch (e) { finish(false); }
+      }, 500);
+      return true;
+    },
+
     initBridge(externalBridge) {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('music_initBridge_begin');
       try {
@@ -94,7 +213,11 @@ export const musicMixin = {
           this.$bridge = actualM;
           this.$Fetch = wrapSugarFetch(actualM.Fetch || actualM);
           this.$Dbase = actualM.Datas || actualM.Dbase || actualM;
-          this.$videoPlayer = actualM.Video || actualM;
+          // 先注册原生 Audio 引擎（ffmpeg→PCM→ALSA 独立管线），Video bridge 兜底
+          this.$videoPlayer = this.createMusicAudioAdapter(
+            actualM.Audio || M.Audio || null,
+            actualM.Video || M.Video || null
+          ) || actualM.Video || actualM;
           this._bridgeReady = true;
           if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('music_initBridge_ready', 'hasDbase=' + (!!this.$Dbase));
           if (typeof this.flushDesktopTraceBuffer === 'function') this.flushDesktopTraceBuffer();
@@ -923,12 +1046,39 @@ export const musicMixin = {
     },
 
     startAudioPlayback(url) {
-      if (!this.$videoPlayer) { 
+      if (!this.$videoPlayer) {
         if (this.$bridge && this.$bridge.Video) this.$videoPlayer = this.$bridge.Video;
         if (!this.$videoPlayer) return;
       }
       var durationMs = this.normalizeDurationToMs(this.nowPlaying.duration);
       if (durationMs > 0) this.nowPlaying.duration = durationMs;
+      var self = this;
+      var markPlayed = function (playedUrl) {
+        self._btDropHandled = false;   // ★ 蓝牙热插拔：新曲目重置 bt_drop 消费标记
+        self.audioPlaying = true; self.audioPaused = false;
+        self.audioPosition = 0; self.audioDuration = durationMs || self.nowPlaying.duration || 0;
+        if (self.$Dbase) {
+          try {
+            self.$Dbase.write('system_current_song', {
+              id: self.nowPlaying.song_mid,
+              name: self.nowPlaying.title + ' - ' + self.nowPlaying.singer_text,
+              cover: self.nowPlaying.cover, url: playedUrl, duration: self.normalizeDurationToMs(self.nowPlaying.duration),
+              quality: self.nowPlaying.quality,
+              localPath: self.nowPlaying.local_path || '',
+              sourceType: self.nowPlaying.sourceType || '',
+              platform: self.nowPlaying.platform || ''
+            });
+          } catch(e) {}
+        }
+        self.startAudioInfoPolling();
+        self.qqPrefetchNext(); // ★ 趁本首在播，预解析下一首的直链
+      };
+      // 独立音频引擎 + 远程 URL：先下载到 /tmp 再播，防 CDN 直连卡顿/爆音；失败自动降级直连
+      var isRemote = /^https?:\/\//i.test(String(url || ''));
+      if (isRemote && this.$videoPlayer && this.$videoPlayer.__audioBackend && this.$Fetch &&
+          typeof this.$Fetch.downloadToFile === 'function') {
+        if (this.playWithCache(url, null, markPlayed)) return;
+      }
       var ok = false;
       try { ok = !!this.$videoPlayer.playAudio(url, durationMs); } catch (e0) { ok = false; }
       if (!ok && this._playUrlCandidates && this._playUrlCandidates.length) {
@@ -941,26 +1091,7 @@ export const musicMixin = {
         }
       }
       if (!ok) { this.nowPlaying.quality = 'error'; this.syncStateToDbase(); return; }
-      if (ok) {
-        this._btDropHandled = false;   // ★ 蓝牙热插拔：新曲目重置 bt_drop 消费标记
-        this.audioPlaying = true; this.audioPaused = false;
-        this.audioPosition = 0; this.audioDuration = durationMs || this.nowPlaying.duration || 0;
-        if (this.$Dbase) {
-          try {
-            this.$Dbase.write('system_current_song', {
-              id: this.nowPlaying.song_mid,
-              name: this.nowPlaying.title + ' - ' + this.nowPlaying.singer_text,
-              cover: this.nowPlaying.cover, url: url, duration: this.normalizeDurationToMs(this.nowPlaying.duration),
-              quality: this.nowPlaying.quality,
-              localPath: this.nowPlaying.local_path || '',
-              sourceType: this.nowPlaying.sourceType || '',
-              platform: this.nowPlaying.platform || ''
-            });
-          } catch(e) {}
-        }
-        this.startAudioInfoPolling();
-        this.qqPrefetchNext(); // ★ 趁本首在播，预解析下一首的直链
-      }
+      markPlayed(url);
     },
 
     startAudioInfoPolling() {
