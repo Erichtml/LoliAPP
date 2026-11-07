@@ -81,8 +81,10 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
   label: '重庆电信专线',
   // 2026-11-07：183.66.27.21:10024 已下线（整机失联），ForAPI 迁到
   // 新 43 机 43.240.127.120:65（原 43.248.133.189 同时退役），这里只改接口地址。
+  // chaty 同样直连新 43 机：不再经 chaty.loliyc.com→130 的 socat 转发，
+  // 笔端直连后 chaty 能看到真实公网 IP，也少一跳。
   apiBaseUrl: 'http://43.240.127.120:65',
-  chatyWsUrl: 'ws://chaty.loliyc.com:66/'
+  chatyWsUrl: 'ws://43.240.127.120:66/'
 };
 
 export const NETWORK_ROUTE_OPTIONS = [
