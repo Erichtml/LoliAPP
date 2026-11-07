@@ -20,6 +20,10 @@ const isCvi = process.env.ISCVI !== undefined
   ? process.env.ISCVI === 'true'
   : readValue(versionFile, /export const isCvi = (true|false)/, 'false') === 'true';
 
+// 2026-11-07：以前这里漏生成 isRka，settings/desktop/safemod 引用的 isRka 在打包后
+// 恒为 undefined（RKA 专用分支永远不走）。按 appid 补上：…1358=RKA 线，其余=false。
+const isRka = pkg.appid === '8001687764241358';
+
 const output =
   `export const nowVersion = '${pkg.version}';\n` +
   `export const buildCode = '${buildCode}';\n` +
@@ -27,7 +31,8 @@ const output =
   `export const updateDir = 'toolchains/${clib}';\n` +
   `export const appid = '${pkg.appid}';\n` +
   `export const pstoreBaseUrl = 'https://store.posc.net';\n` +
-  `export const isCvi = ${isCvi};\n`;
+  `export const isCvi = ${isCvi};\n` +
+  `export const isRka = ${isRka};\n`;
 
 fs.writeFileSync(versionFile, output, 'utf8');
 process.stdout.write(`Generated ui version: version=${pkg.version} buildCode=${buildCode} appid=${pkg.appid}\n`);

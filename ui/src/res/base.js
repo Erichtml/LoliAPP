@@ -3,7 +3,7 @@ import { appid } from './version.js';
 
 // RKA（RV1106/uClibc）线：应用内 libcurl+OpenSSL 一碰 https 即 abort（真机 11-07
 // core 证实 SIGABRT），这里把所有云端 URL 静默降级为 http（服务器 80 全通）。
-const IS_RKA_LINE = appid === '8001687764241341';
+const IS_RKA_LINE = appid === '8001687764241358';
 function httpDegrade(u) {
   return IS_RKA_LINE ? String(u).replace(/^https:\/\//, 'http://') : u;
 }
@@ -79,7 +79,9 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CDN_CN2] = {
 };
 NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
   label: '重庆电信专线',
-  apiBaseUrl: 'http://183.66.27.21:10024',
+  // 2026-11-07：183.66.27.21:10024 已下线（整机失联），ForAPI 迁到
+  // 新 43 机 43.240.127.120:65（原 43.248.133.189 同时退役），这里只改接口地址。
+  apiBaseUrl: 'http://43.240.127.120:65',
   chatyWsUrl: 'ws://chaty.loliyc.com:66/'
 };
 
