@@ -150,3 +150,6 @@ AMR保留「计算器」名称、AppID `8001687764241362` 和原图标；64项ce
 ### 0.5.75 CWS WebSocket 模块兼容修复（未发布/未装机）
 
 featureBridge将Fetch构造器统一为实例、保留静态WebSocket并删除原始default导出，避免业务重新解包绕过私有存储与已规范化网络模块。CWS前台/后台仅检查所需WebSocket能力，不再以HTTP fetch方法为前提。新增通过AppPages启动CWS的构造器、对象、WebSocket-only、default封装与私有命名空间回归；全部JS套件通过。仅模拟连接验证构造器调用，未对真实服务端发送消息。
+
+
+2026-11-16 用户授权发布0.5.75：公网包、商店1362条目及自动更新feed已回读验证。包9869942字节，SHA256 `1feec9bf79faabd165bad314a344c2bb30b64c471cf6c0cedb66ecc4454a41f9`。包含0.5.74停顿风险优化和CWS WebSocket兼容修复；未装机。
