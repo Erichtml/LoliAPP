@@ -625,7 +625,7 @@ const rccwsMixin = {
       if (M) {
         var actualM = M.default ? M.default : M;
         this.$rccwsBridge = actualM;
-        this.$rccwsFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
+        this.$rccwsFetch = (actualM.Fetch && typeof actualM.Fetch.WebSocket === 'function') ? actualM.Fetch : null;
         this.$rccwsDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                           : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
       }
@@ -1105,7 +1105,7 @@ export const rccBgMixin = {
       var actualM = bridgeModule.default ? bridgeModule.default : bridgeModule;
       this.$rcBgDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                       : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
-      this.$rcBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
+      this.$rcBgFetch = (actualM.Fetch && typeof actualM.Fetch.WebSocket === 'function') ? actualM.Fetch : null;
       this.$rcBgShell = actualM.Shell || null;
       if (!this.$rcBgDbase) return false;
       try { this.rcBgEnabled = this.$rcBgDbase.read(RCCWS_BG_MODE_KEY) === true; } catch (e) {}
