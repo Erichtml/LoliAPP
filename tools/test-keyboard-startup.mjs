@@ -18,6 +18,6 @@ console.log('PASS native batched async composition/candidate/commit/session isol
 // Reference keyboard separates language and symbol toggles without losing text.
 status={state:'ready'};k=new CanvasKeyboard({Spell:spell},'draft',()=>{});
 k.key('language');assert.equal(k.layout,'en');k.key('shift');k.key('A');assert.equal(k.text,'draftA');
-k.key('symbols');assert.equal(k.layout,'num');k.key('1');k.key('symbols');assert.equal(k.layout,'en');assert.equal(k.text,'draftA1');
+k.key('symbols');assert.equal(k.layout,'sym');k.key('1');k.key('symbols');assert.equal(k.layout,'en');assert.equal(k.text,'draftA1');
 k.key('language');assert.equal(k.layout,'cn');assert.equal(k.session,'test');k.finish(null);
 console.log('PASS independent language/symbol switching preserves input and restarts Chinese session');

@@ -1,6 +1,6 @@
 # LoliAPP native
 
-当前版本 **0.5.69**，源码来自 LoliFrameLab 原生框架项目，已发布为「计算器」，AppID `8001687764241362`。此分支保留 LoliAPP 的 Git 历史，源码根目录采用原生框架结构。
+当前源码 **0.5.70**（已发布版本为 0.5.69），源码来自 LoliFrameLab 原生框架项目，已发布为「计算器」，AppID `8001687764241362`。此分支保留 LoliAPP 的 Git 历史，源码根目录采用原生框架结构。
 
 AMR 安装、JS 宿主与部分系统接口仍依赖 miniapp/Falcon；主 UI 使用自研原生显示列表、FreeType 与 GLES 加速，不通过 Vue 组件或 Canvas 绘制。画面尺寸仅从 cfg.json 获取。
 
@@ -9,7 +9,7 @@ AMR 安装、JS 宿主与部分系统接口仍依赖 miniapp/Falcon；主 UI 使
 - Linux 原型：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`。
 - AMR：安装 ui 依赖，按 `scripts/build-amr.sh` 配置 Falcon SDK、ARM64 glibc 和 musl 编译工具链。还需提供 `QQ_NATIVE_LIBRARY` 原生桥，仓库不含预编译桥或外部 SDK。
 - JS 测试：Node 18，逐个执行 tools/test-*.mjs，参数为 `--experimental-default-type=module --experimental-specifier-resolution=node`。
-- 发布记录见 [docs/direct-display.md](docs/direct-display.md)，QQ 完成情况见 [功能报告](docs/reviews/qq-feature-gap-2026-11-16.md)。35 套 JS 测试与 64 项包内校验通过；媒体真实收发仍待真机验收。
+- 发布记录见 [docs/direct-display.md](docs/direct-display.md)，QQ 完成情况见 [功能报告](docs/reviews/qq-feature-gap-2026-11-16.md)。36 套 JS 测试与 64 项包内校验通过；媒体真实收发仍待真机验收。
 
 本分支不含 node_modules、安装包、构建产物、设备缓存和私有凭证。
 

@@ -6,6 +6,8 @@
 </template>
 <script>
 import {Scene} from '../framework/scene';
+import globalModule from 'global';
+import {createScans} from '../ports/original/res/scans';
 import {PersistentFont} from '../framework/persistent-font';
 import {NavigationMotion} from '../framework/navigation-motion';
 import {SystemSettings} from '../framework/system-settings';
@@ -80,6 +82,7 @@ export default {
     viewerVisible(){this.invalidateCanvas();},forwardPreviewVisible(){this.invalidateCanvas();},forwardPreviewLoading(){this.invalidateCanvas();},forwardPreviewError(){this.invalidateCanvas();}
   },
   mounted(){
+    if(bridgeModule){try{bridgeModule.KeyboardServices={createScans,global:new globalModule.Global()};}catch(e){bridgeModule.KeyboardServices={createScans};}}
     this._alive=true;this._hidden=false;this._listOffset=0;this._messageOffset=0;
     this._panel='';this._draft='';this._scene=null;this._lastScene='';this._imageJobs={};this._imageQueue=[];this._bootError='';this._inputEpoch=0;
     this._systemSettings=new SystemSettings(bridgeModule&&bridgeModule.Shell,()=>this.invalidateCanvas());this._tasks=new RecentTasks();this._overview=false;this._workspace='loli';this._loli=new LoliModel(bridgeModule,hostRequest,()=>this.invalidateCanvas());this._appPages=new AppPages(this,bridgeModule);this._motion=new SceneMotion();this._qqBridge=bridgeModule;this._sceneDirty=true;this._msgRevision=0;this._frameStats={frames:0,buildMs:0,renderMs:0,putMs:0};
@@ -173,7 +176,7 @@ export default {
         }
         if(this.$qqDbase&&Date.now()-(this._diagAt||0)>5000){this._diagAt=Date.now();this.$qqDbase.write('lab_ui',{width:this.canvasWidth,height:this.canvasHeight,workspace:this._workspace||'qq',page:this._loli?this._loli.page:'',apps:this._loli?this._loli.available().length:0,filesReady:!!(this._loli&&this._loli.nativeFiles),connected:!!this.wsConnected,state:this.wsState,configured:!!this.wsUrl,chats:this.chatList.length,sceneBytes:this._lastScene.length,frames:this._frameStats.frames,buildMs:this._frameStats.buildMs,renderMs:this._frameStats.renderMs,putMs:this._frameStats.putMs,inputStarts:this._inputStarts||0,inputEnds:this._inputEnds||0,layoutBuilds:this._messageLayout?this._messageLayout.builds:0});}
       }catch(e){try{Frame.stop();}catch(_){}this._canvasReady=false;this._bootError=String(e.message||'绘制异常').slice(0,120);this.canvasError='绘制失败：'+this._bootError+'，点击重试';return;}
-      if(!this._paintQueued)this._defer(()=>this.paint(),(this._navigationMotion&&this._navigationMotion.active)||(this._motion&&this._motion.active)||this._kinetic||this._homeTween||this._scrollTween||(this._pressed&&this._pressed.release!=null)||Date.now()-(this._transitionStart||0)<160?Math.max(4,32-(Date.now()-tickStart)):this._imageQueue.length?80:250);
+      if(!this._paintQueued)this._defer(()=>this.paint(),(this._appPages&&this._appPages.keyboard&&this._appPages.keyboard.touches&&this._appPages.keyboard.touches.size)||(this._navigationMotion&&this._navigationMotion.active)||(this._motion&&this._motion.active)||this._kinetic||this._homeTween||this._scrollTween||(this._pressed&&this._pressed.release!=null)||Date.now()-(this._transitionStart||0)<160?Math.max(4,32-(Date.now()-tickStart)):this._imageQueue.length?80:250);
     },
     async refreshSystemSettings(){
       if(this._systemSettings.tab==='sound'){
@@ -188,6 +191,7 @@ export default {
       try{const quoted="'"+JSON.stringify(status).split("'").join("")+"'";(bridgeModule&&bridgeModule.Shell||this.shell).exec("mkdir -p /userdisk/loli-frame-lab && printf %s "+quoted+" > /userdisk/loli-frame-lab/host-status.json");}catch(e){}this._reportingHost=false;
     },
     openControl(){
+      if(this._appPages&&this._appPages.keyboard&&this._appPages.keyboard.touches)this._appPages.keyboard.touches.clear();
       if(!this._loli||!this._loli.unlocked||this._controlOpen||this._hidden)return;
       this.rememberCurrentTask();this._controlPortrait=!!(this._scene&&this._scene.portrait);this._controlSnapshot='';
       if(this._canvasReady)try{Frame.render(null,-3,-1,0,0,'control');this._controlSnapshot='task://control?'+Date.now();}catch(e){}
@@ -360,7 +364,9 @@ export default {
     },
     inputHitKey(hit){if(!hit)return '';try{return hit.action+':'+JSON.stringify(hit.payload);}catch(_){return null;}},
     inputOwner(){const p=this._appPages&&this._appPages.get();return JSON.stringify([this._hidden,this._workspace,this._controlOpen,this._overview,this._appPages&&this._appPages.active,p&&p._labPanel,p&&p.currentChat&&p.currentChat.id,p&&p._mobileChatOpen,p&&p._cwsView,p&&p.rcSessionId,this.currentChat&&this.currentChat.id,this._qqMobileChat,this._loli&&this._loli.page,this._loli&&this._loli.dialog,!!(this._loli&&this._loli.storage&&this._loli.storage.photo),this._panel,this.showSettings,this.showChatSettings,this.viewerVisible,this.forwardPreviewVisible]);},
+    keyboardTouchEvent(phase,e){const k=this._appPages&&this._appPages.keyboard;return !!(this._workspace==='keyboard'&&k&&typeof k.handleTouch==='function'&&k.handleTouch(this,phase,e));},
     touchStart(e){
+      if(this.keyboardTouchEvent('start',e)){this._inputStarts=(this._inputStarts||0)+1;return;}
       this._inputStarts=(this._inputStarts||0)+1;
       if(this._sceneOwner!=null&&this._sceneOwner!==this.inputOwner()){this.touchCancel();return;}
       // A new touch interrupts a settling transition. Its destination state has
@@ -379,7 +385,7 @@ export default {
         this._longPressTimer=setTimeout(()=>{this._longPressTimer=null;if(this._touch!==t||t.moved||this._hidden||t.owner!==this.inputOwner())return;t.held=true;this.dispatch(hit,true);},450);
       }
     },
-    touchMove(e){const p=this.point(e),t=this._touch;if(!p||!t)return;if(t.owner!==this.inputOwner()){t.held=true;return;}const dy=p.y-t.lastY,dx=p.x-t.lastX,now=Date.now(),dt=Math.max(8,now-t.lastAt);t.vx=Math.max(-2,Math.min(2,dx/dt));t.vy=Math.max(-2,Math.min(2,dy/dt));t.lastAt=now;t.lastY=p.y;t.lastX=p.x;if(Math.hypot(p.x-t.x,p.y-t.y)>6){t.moved=true;this.cancelLongPress();this._pressed=null;}if(t.edge&&t.holdReady&&t.holdAnchor&&Math.hypot(p.x-t.holdAnchor.x,p.y-t.holdAnchor.y)>7){t.holdReady=false;t.holdAnchor=null;}
+    touchMove(e){if(this.keyboardTouchEvent('move',e))return;const p=this.point(e),t=this._touch;if(!p||!t)return;if(t.owner!==this.inputOwner()){t.held=true;return;}const dy=p.y-t.lastY,dx=p.x-t.lastX,now=Date.now(),dt=Math.max(8,now-t.lastAt);t.vx=Math.max(-2,Math.min(2,dx/dt));t.vy=Math.max(-2,Math.min(2,dy/dt));t.lastAt=now;t.lastY=p.y;t.lastX=p.x;if(Math.hypot(p.x-t.x,p.y-t.y)>6){t.moved=true;this.cancelLongPress();this._pressed=null;}if(t.edge&&t.holdReady&&t.holdAnchor&&Math.hypot(p.x-t.holdAnchor.x,p.y-t.holdAnchor.y)>7){t.holdReady=false;t.holdAnchor=null;}
       if(t.slider){this.moveControlSlider(t.slider,p);return;}
       if(this._controlOpen){if(t.moved&&t.y-p.y>52&&Math.abs(t.x-p.x)<(t.y-p.y)){t.held=true;this.closeControl();}return;}
       if(t.pull){if(!t.held&&p.y-t.y>34&&p.y-t.y>Math.abs(p.x-t.x)*1.3){t.held=true;this.openControl();}return;}
@@ -398,7 +404,7 @@ export default {
       else{this._messageOffset=Math.max(0,Math.min(this._messageMax||0,(this._messageOffset||0)+dy));this.msgAtBottom=this._messageOffset<8;}
       this.invalidateCanvas();
     },
-    touchEnd(e){this._inputEnds=(this._inputEnds||0)+1;this.cancelLongPress();this.cancelNavHold();this._backBubble=null;this.invalidateCanvas();if(this._pressed){this._pressed.release=Date.now();this.invalidateCanvas();}const t=this._touch,p=this.point(e)||t;this._touch=null;
+    touchEnd(e){if(this.keyboardTouchEvent('end',e)){this._inputEnds=(this._inputEnds||0)+1;return;}this._inputEnds=(this._inputEnds||0)+1;this.cancelLongPress();this.cancelNavHold();this._backBubble=null;this.invalidateCanvas();if(this._pressed){this._pressed.release=Date.now();this.invalidateCanvas();}const t=this._touch,p=this.point(e)||t;this._touch=null;
       if(t&&(t.owner!==this.inputOwner()||this._sceneOwner!=null&&this._sceneOwner!==t.owner))return;
       if(t&&t.edge){if(!t.held){const commit=!!p&&this.homeGesture(t,p);if(t.navStarted)this.finishNavigationMotion(commit);if(t.holdReady&&commit){this.openTasks();return;}if(commit&&!t.desktopEdge)this.gestureHome();}return;}
       if(t&&t.back&&t.moved){const commit=!!p&&t.backActive&&p.x-t.x>=56&&p.x-t.x>Math.abs(p.y-t.y)*1.5;if(commit)this.gestureBack();return;}
@@ -408,7 +414,7 @@ export default {
       if(t&&t.moved&&!t.edge&&!t.pull&&!t.held&&!this._controlOpen&&Date.now()-t.lastAt<100){const target=this._overview?'tasks':this._workspace==='port'?'port':'';if(target)this._kinetic={target,velocity:target==='tasks'?(this._loli.orientation==='portrait'?-t.vy:-t.vx):(this._appPages.get()._labReverse?t.vy:-t.vy),at:Date.now()};}
       if(!t||!p||t.moved||t.held||!this._scene)return;const hit=this._scene.at(p.x,p.y),start=t.hit;if(start&&hit&&t.hitKey!==null&&t.hitKey===this.inputHitKey(hit))this.dispatch(start,Date.now()-t.time>=450);
     },
-    touchCancel(){const t=this._touch;if(t&&t.navStarted)this.finishNavigationMotion(false);this.cancelLongPress();this.cancelNavHold();this._backBubble=null;if(t&&t.slider)this._controls[t.slider.payload.key]=t.sliderStart;if(t&&t.homeSwipe&&this._loli)this._loli.homeOffset=(this._loli.homePage||0)*(this._loli.homeWidth||936);this._touch=null;this._pressed=null;this.invalidateCanvas();},
+    touchCancel(){this.keyboardTouchEvent('cancel');const t=this._touch;if(t&&t.navStarted)this.finishNavigationMotion(false);this.cancelLongPress();this.cancelNavHold();this._backBubble=null;if(t&&t.slider)this._controls[t.slider.payload.key]=t.sliderStart;if(t&&t.homeSwipe&&this._loli)this._loli.homeOffset=(this._loli.homePage||0)*(this._loli.homeWidth||936);this._touch=null;this._pressed=null;this.invalidateCanvas();},
     async dispatchLoli(action,p){
       const m=this._loli;if(!m||(!m.unlocked&&action!=='loliCalc'))return;
       if(action==='loliPage'){if(m.page==='system'&&this._systemSettings)this._systemSettings.pause();if(this._appPages)this._appPages.pause();this._workspace='loli';m.openPage(p);}
