@@ -1,0 +1,29 @@
+:root {
+  --background: #10141f;
+  --panel: #1b2231;
+  --raised: #293347;
+  --ink: #f1f4fc;
+  --muted: #9daac3;
+  --accent: #a6f0ce;
+}
+.screen { flex-direction: column; padding: 16px; gap: 12px; background: var(--background); }
+.header { height: 36px; flex-direction: row; align-items: center; gap: 12px; }
+.brand { width: 230px; height: 32px; color: var(--ink); font-size: 24px; }
+.status { flex-grow: 1; height: 30px; color: var(--muted); font-size: 16px; }
+.button { width: 100px; height: 36px; background: var(--raised); color: var(--ink); border-radius: 10px; font-size: 16px; }
+.body { flex-grow: 1; flex-direction: row; gap: 12px; }
+.player { width: 57%; padding: 16px; flex-direction: row; align-items: center; gap: 16px; background: var(--panel); border-radius: 18px; }
+.art { width: 112px; height: 112px; background: #253449; border-radius: 16px; }
+.details { flex-grow: 1; flex-direction: column; gap: 8px; }
+.eyebrow { height: 0px; color: var(--accent); font-size: 12px; }
+.title { height: 34px; color: var(--ink); font-size: 26px; }
+.subtitle { height: 24px; color: var(--muted); font-size: 16px; }
+.controls { height: 38px; flex-direction: row; gap: 8px; }
+.play { width: 84px; height: 36px; background: var(--accent); color: #10141f; border-radius: 11px; font-size: 16px; }
+.progress { height: 5px; background: var(--raised); border-radius: 2px; }
+.demo { flex-grow: 1; padding: 16px; flex-direction: column; gap: 10px; background: var(--panel); border-radius: 18px; }
+.demo-title { height: 26px; color: var(--ink); font-size: 18px; }
+.preview { flex-grow: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.vector { width: 108px; height: 108px; }
+.caption { flex-grow: 1; height: 60px; color: var(--muted); font-size: 16px; }
+.footer { height: 0px; color: var(--muted); font-size: 12px; }

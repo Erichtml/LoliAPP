@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
+let jobs=new Map(),next=0;
+const page=new Function('OriginalQQ','setTimeout','clearTimeout',source)({},fn=>{jobs.set(++next,fn);return next;},id=>jobs.delete(id));
+const hits=[],hit={action:'part',payload:{m:{text:'test'}}};
+const v={...page.methods,point:e=>e,_scene:{at:()=>hit},dispatch:(...args)=>hits.push(args),invalidateCanvas(){},_messageOffset:0,_messageMax:200};
+v.touchStart({x:450,y:100});assert.equal(jobs.size,1);
+[...jobs.values()][0]();jobs.clear();assert.equal(hits.length,1);assert.equal(hits[0][1],true);
+v.touchEnd({x:450,y:100});assert.equal(hits.length,1,'Release after a hold must not fire twice');
+v.touchStart({x:450,y:100});v.touchMove({x:460,y:100});assert.equal(jobs.size,0,'Horizontal movement cancels hold');v.touchEnd({x:460,y:100});assert.equal(hits.length,1);
+v.touchStart({x:450,y:100});v.touchCancel();assert.equal(jobs.size,0);
+v.touchStart({x:450,y:100});v.touchEnd({x:450,y:100});assert.equal(hits.length,2);assert.equal(hits[1][1],false,'Short tap stays a short tap');
+console.log('PASS long press while held, release deduplication, movement/cancel cleanup, short tap');

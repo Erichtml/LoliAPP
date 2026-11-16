@@ -1,230 +1,114 @@
-# LoliAPP
+# LoliAPP native
 
-词典笔（有道 YDPX7-6 / RK 平台）上的多功能小程序：计算器、Bilibili 客户端、键盘、
-QQ 机器人、音乐、阅读器等。基于 aiot/falcon（weex 风格 Vue 2）开发，原生能力通过
-QuickJS 桥接库 `libjsapi_bridge.so` 提供。
+当前版本 **0.5.69**，源码来自 LoliFrameLab 原生框架项目，已发布为「计算器」，AppID `8001687764241362`。此分支保留 LoliAPP 的 Git 历史，源码根目录采用原生框架结构。
 
-> ⚠️ **这个 `main` 不是官方原版 LoliAPP，而是「已接入笔上 QQ」的维护主线。**
-> 2026-09-25 由「笔上 QQ」工程的工作副本强推上来（保留完整上游历史）；
-> 需要未接入的官方版，请用上游仓库的其他分支。
-> 版本号从 **1.15.0** 起在本分支独立递增，不再与上游 v1.14.85 对齐。
+AMR 安装、JS 宿主与部分系统接口仍依赖 miniapp/Falcon；主 UI 使用自研原生显示列表、FreeType 与 GLES 加速，不通过 Vue 组件或 Canvas 绘制。画面尺寸仅从 cfg.json 获取。
 
-## 接手先读：三个最容易踩的坑
+## 构建与验证
 
-1. **构建必须用 Node 18**（aiot-vue-cli 不兼容 Node 20+，会在 `process.binding('http_parser')` 崩），
-   而且 npm script 的 shell 必须是 Git Bash（`mkdir -p` 在 cmd 下会被当成目录名）。
-2. **不要点宿主弹出的「发现新版本 → 立即重启」**：appid `8001687764241342` 就是 LoliAPP 本体，
-   官方包覆盖上去会把接入的笔上 QQ 整体抹掉。设备的更新走下面我们自己的分发站。
-3. **版本号只有一个事实源**：`ui/src/res/version.js` 的 `nowVersion`。`ui/package.json` 的
-   `version` 必须与它一致（AMR 文件名与包内 manifest 都取这个值），否则会出现
-   「包名是新版本、桌面卡片还显示旧版本」的假象。
+- Linux 原型：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`。
+- AMR：安装 ui 依赖，按 `scripts/build-amr.sh` 配置 Falcon SDK、ARM64 glibc 和 musl 编译工具链。还需提供 `QQ_NATIVE_LIBRARY` 原生桥，仓库不含预编译桥或外部 SDK。
+- JS 测试：Node 18，逐个执行 tools/test-*.mjs，参数为 `--experimental-default-type=module --experimental-specifier-resolution=node`。
+- 发布记录见 [docs/direct-display.md](docs/direct-display.md)，QQ 完成情况见 [功能报告](docs/reviews/qq-feature-gap-2026-11-16.md)。35 套 JS 测试与 64 项包内校验通过；媒体真实收发仍待真机验收。
 
-## 目录结构
+本分支不含 node_modules、安装包、构建产物、设备缓存和私有凭证。
 
-```
-ui/      小程序前端（aiot-vue-cli 构建，页面在 src/pages/）
-  src/pages/apps/qqbot.vue          笔上 QQ 聊天主页面 + 连接层（本分支接入）
-  src/pages/apps/qqbot/*.vue        笔上 QQ 流程页：entry（入口状态机）/ mode（选接入方式）/
-                                    signup（设置本站账号密码）/ shop（购买续费）/
-                                    deploy（部署官方实例并扫码登 QQ）/
-                                    custom（自有接入配置）/ panel（账号面板）
-  src/pages/apps/onion/base.js      onion 应用；内含一份历史更新地址拷贝，改地址时要同步
-  src/pages/index/desktop.vue       桌面（带「检查更新 → 下载 → 安装」链路）
-  src/pages/tools/update.vue        「软件更新」页（走遗留 version.json 口径）
-  src/pages/tools/keyboard.vue      键盘页（Rime 词库按需下载）
-  src/res/base.js                   全局基址：账号 / 应用商店 / **更新分发地址在这里**
-  src/res/qq-*.js                   笔上 QQ 对接层：账号、设备身份、消息归档、未读、游标、
-                                    媒体、消息拼装、转发、QQ 空间、诊断、旧数据合并
-  src/res/version.js                版本号事实源（nowVersion）
-jsapi/   原生桥接库（QuickJS C++ 扩展：视频/Shell/输入法/Chaty 等）
-  src/       X7/RK (aarch64) 源码
-  src_s6/    S6/CVI (armv7) 源码（同名文件覆盖 src/）
-  produce/   预编译产物 libjsapi_bridge_{x7,s6,cvi}.so
-  deps/      各平台依赖（curl/sqlite3/rime 静态库）
-rime/    输入法词库资源包（安装包只带小清单，30MB+ 词库运行时下载，见 `tools/keyboard.vue`）
-tools/   构建辅助脚本（含 aiot-vue-cli 工具链补丁）
-docs/    文档：笔上 QQ 现状与计划 + Falcon/WalOS HaaS UI 文档包
-```
+---
 
-## 笔上 QQ 集成（本分支特有）
+以下为早期原型说明，当前发布状态以版本记录为准。
 
-本分支在计算器宿主里接入了「笔上 QQ」——一个走**自有控制面 + NapCat Worker** 的 QQ 客户端：
-桌面点「笔上 QQ」→ 入口状态机（设备登记 → 选接入方式 → 部署 / 配置 → 聊天）。
-控制面服务端与 Worker **不在这个仓库**，在「笔上 QQ」工程仓库里。
+# LoliFrameLab
 
-- 现状、已实现 / 暂未实现清单与后续路线：[`docs/笔上QQ-现状与计划.md`](docs/笔上QQ-现状与计划.md)
-- Falcon / WalOS HaaS UI 文档与项目实现索引：[`docs/falcon/README.md`](docs/falcon/README.md)
-- 设备身份口径：deviceId 由**串号**派生（见 `ui/src/res/qq-device-id.js`），一台设备对一个 QQ
+独立原生 UI 实验应用，验证词典笔尺寸下的 CSS 子集与 SVG。原生布局和绘制不依赖 Falcon；AMR 安装、触摸与生命周期使用现有 Falcon，最终画面由原生 DRM overlay 显示，不加载 LoliAPP，不修改设备运行时。
 
-> ⚠️ 本仓库的 `docs/falcon/**` 是**镜像副本**，唯一事实源在「笔上 QQ」工程工作区的 `docs/falcon/`；
-> 不要只改这里，改完事实源要用 `scripts/check-falcon-docs-sync.mjs --sync` 同步。
-
-## 构建 UI 包（.amr）
-
-必须先打工具链补丁再构建（把 aiot-vue-cli 的编译器切换到 @vue/compiler-sfc，
-并把对应平台的原生库同步进打包目录）：
+项目包含 Linux 桌面原型、ARM64 原生 DRM 叠加层后端，以及独立 AMR 安装包。AppID 为 `8001687764241362`，带独立图标，未发布商店或注册系统启动项。首次 CMake 配置需要网络获取固定版本依赖。
 
 ```sh
-cd ui
-npm ci                                   # Node 18（aiot-vue-cli 不兼容 Node 20+）
-node ../tools/patch_aiot_toolchain.js    # 必须！不打补丁会产出无法渲染的包
-node node_modules/aiot-vue-cli/src/cli.js build -c -q -p -s
-# 产物：ui/<appid>.<version>.amr，例如 8001687764241342.1_15_0.amr
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+./build/loli-frame-lab
+ctest --test-dir build --output-on-failure
+# 完整构建、测试与截图矩阵
+./scripts/verify.sh
+# 不需要图形桌面
+./build/loli-frame-lab --snapshot screen.bmp --width 960 --height 280
 ```
 
-- 切换机型：交叉编译原生库时同步环境变量 `LOLIAPP_NATIVE_TARGET`（默认 `x7`，另一个是 `s6`）。
-- 「笔上 QQ」工程里还有一层封装脚本，会自动找 Node 18、打补丁、构建并校验产物：
-  `integrations/loliapp/build-loliapp-amr.ps1 -Target <本仓库路径>`；
-  校验脚本是 `scripts/verify-loliapp-amr.mjs`（检查流程页是否注册齐、控制面域名、原生库一致性）。
-- 构建产物里 `*.js.bin` 是**编译后的字符串表**，中文与函数名可能被改写，直接 grep 中文会误判。
+依赖：CMake 3.20+、C/C++20 编译器、Git、FreeType 开发包。SDL2、Yoga、LunaSVG 由 CMake 构建。
 
-## 分发与更新（kashic-hub）
+点击 `Play` / `Next track` 测试交互与进度动画（仅模拟，无音频播放），`Light theme` 切换 CSS 变量，`SVG` 切换矢量渲染尺寸。默认 960×280，命令行可测试不同尺寸。Escape 退出。
 
-设备上的「检查更新 / 下载新版本 / 应用商店列表」都打同一个分发站。**2026-09-25 起为
-kashic-hub**：`https://sq.kashic.cn`，本项目 slug = `loliapp`。
+## 已实现的实验范围
 
-| 用途 | 地址 |
-|---|---|
-| 版本契约（客户端检查更新） | `https://sq.kashic.cn/p/loliapp/version4.json` |
-| 契约最新版（含 sha256） | `https://sq.kashic.cn/p/loliapp/latest.json` |
-| 应用商店列表 | `https://sq.kashic.cn/p/loliapp/files/shops.json` |
-| 版本信息日志 | `https://sq.kashic.cn/p/loliapp/files/versionInfo.txt` |
-| 遗留 `version.json` | `https://sq.kashic.cn/p/loliapp/files/version.json` |
-| 资产（AMR / 词库等） | `https://sq.kashic.cn/p/loliapp/files/<文件名>` |
+- SDL2 独立窗口、鼠标/触摸输入、离屏截图。
+- Yoga 原生 Flex 布局：row/column、flex-grow、gap、padding、align-items、justify-content、像素/百分比宽高。
+- 简单 CSS 解析：`.class` 与 `:root`，整值 `var(--name)` 替换。
+- 自绘背景、抗锯齿圆角、双色竖向渐变、FreeType 文字。
+- LunaSVG 渲染外部 SVG，测试 path、stroke、gradient、viewBox，按目标分辨率缓存纹理。
 
-要点：
+这不是完整 CSS 引擎。没有选择器优先级/继承/媒体查询/Grid/transform/CSS 动画；颜色目前只收 `#RRGGBB`，长度按像素或百分比，渐变仅示例使用的双色形式。通用 Canvas 显示列表已支持 UTF-8 中文与字体回退；尚无复杂文字 shaping、双向排版。原生渲染器尚无独立 QuickJS/Vue 运行时，也不兼容直接加载旧 AMR 应用。
 
-- **kashic 的路径模型和旧站不一样**：只有**服务端生成的契约**在 `/p/<slug>/` 下
-  （`version4.json`、`latest.json`），**其余一切文件**都在 `/p/<slug>/files/` 下
-  （`shops.json`、`versionInfo.txt`、`version.json`、AMR、词库……）。
-  把静态文件拼到 `/p/<slug>/` 上会 **404** —— 这是本次搬迁实际踩到的坑，改地址时务必逐个 curl 验证。
-- 因此 `ui/src/res/base.js` 有两个基址常量：`APP_UPDATE_BASE_URL`（生成的契约）与
-  `APP_UPDATE_FILES_BASE_URL`（静态文件）；四类地址由 `APP_VERSION2_URL`、`SHOP_LIST_URL`、
-  `APP_VERSION_INFO_URL`、`APP_VERSION_JSON_URL` 分别拼出，下载走 `createAppDownloadUrl()`。
-  `ui/src/pages/apps/onion/base.js` 有一份历史拷贝，同步改。
-- `version4.json` 与旧站同形：`{version, version_cvi, version_cva, version_loli, version_rk, version_rka}`，
-  客户端按机型取其中一个（`version` 是默认值）。
-- **资产文件名必须按规则命名**：`loli_v<版本>.amr`（CVI 机型是 `cvi_v<版本>.amr`）——
-  客户端就是照这个规则拼下载地址的，改名字会 404。
-- **设置页的「版本更新记录」读的是 `/p/loliapp/files/versionInfo.txt`**（纯文本，客户端
-  `settings.vue#parseChangelog` 按 `# vX.Y.Z` 分块渲染），**不是**发布契约里的 `notes`。
-  只推 `components` 不更新这份文件，笔上就只会变版本号、看不到更新记录 —— 见发布流程第 6 步。
+## 与主项目隔离
 
-### 发布一个新版本
+全部源码与构建产物留在本目录。打包时只读取外部 Falcon SDK 和构建工具；不修改 LoliAPP 源码、图标、系统服务或启动项。设备测试只安装本项目 AppID。
 
-1. 改版本号：`ui/src/res/version.js` 的 `nowVersion`，并同步 `ui/package.json` 的 `version`；
-2. 构建出 `ui/<appid>.<ver>.amr`，改名为 `loli_v<版本>.amr`，算 `sha256`；
-3. 用**分发 key**（管理员在 kashic 后台签发，只显示一次，**不要写进仓库**，从环境变量读）推送：
+## 下一步
 
-   ```sh
-   curl -s -X POST https://sq.kashic.cn/api/projects/loliapp/releases \
-     -H "Authorization: Bearer $KASHIC_HUB_KEY" \
-     -F "version=1.15.0" -F "notes=更新说明" -F "channel=stable" \
-     -F "file=@./loli_v1.15.0.amr"
-   ```
+1. 验证笔端 framebuffer/DRM/输入驱动与现有桌面共存；先做手动启动和退出恢复。
+2. 支持中文字体与 shaping、滚动与裁剪、布局重排、更多 CSS 校验。
+3. 增加独立 QuickJS 生命周期与事件循环，再考虑 Vue 适配；不直接加载不可信字节码。
+4. 用真实页面测量内存、CPU 与绘制耗时后，决定是否继续轻量渲染路线。
 
-   多机型项目也可以按**分量**逐个推（每个分量成为当前版本的一个资产）：
+## 本次验证
 
-   ```sh
-   curl -s -X POST https://sq.kashic.cn/api/projects/loliapp/components \
-     -H "Authorization: Bearer $KASHIC_HUB_KEY" \
-     -F "name=loli" -F "version=1.15.0" -F "file=@./loli_v1.15.0.amr"
-   ```
+Linux x86_64 Release 编译成功；800×240、960×280、1024×320 三组原生渲染/交互测试通过，Xvfb 下真实 SDL 窗口创建与帧显示测试通过。截图位于 `out/dark-960x280.png` 与 `out/light-960x280.png`。ARM64 交叉编译和洛洛设备的原生运行、退出恢复测试已通过，详见 `docs/device-9377641.md`。
 
-4. **回读契约核对**（这步不能省）：`curl -s https://sq.kashic.cn/p/loliapp/latest.json`
-   的 `tag_name` 与资产 `digest` 必须和本地 `sha256` 一致，才算发布成功。
-5. **再 spot-check 一遍设备真正会打的地址**（全部要 200）：`version4.json`、
-   `files/shops.json`、`files/versionInfo.txt`、`files/version.json`、`files/loli_v<版本>.amr`。
-   `version4.json` 里只有被推送的机型版本会变（本项目按分量推 `loli` 时，`version_loli` 与
-   默认 `version` 更新，`version_cvi` 等保持旧值 —— 这正是「只给有包的机型发更新」）。
-   注意回读要等一两秒，服务端契约不是瞬时刷新。
-
-6. **更新记录（`versionInfo.txt`）**：把新版本块加到这份纯文本**最前面**（格式 `# vX.Y.Z`，
-   下面 `重要：` / `新增功能：` / `优化修复：` 各一段、条目用 `-` 开头），再用同一个
-   components 接口上传 —— **文件名保持不变即原地替换**（资产名就是上传的文件名）：
-
-   ```sh
-   curl -s -X POST https://sq.kashic.cn/api/projects/loliapp/components \
-     -H "Authorization: Bearer $KASHIC_HUB_KEY" \
-     -F "name=versionInfo.txt" -F "version=1.15.1" -F "file=@./versionInfo.txt"
-   ```
-
-   实测副作用：服务端会把它当成一个「分量」，于是 `version4.json` 多出一个
-   `version_versionInfo.txt` 键、`latest.json` 多列一个资产；**客户端只读 `version` / `version_cvi`，
-   对更新判定没有影响**（上传前建议先把旧的那份留个本地备份）。
-
-设备侧链路：拉 `version4.json` 比版本 → 拼 `loli_v<新版本>.amr` → 从 `/p/loliapp/files/` 下载 →
-交给 Shell 执行 `miniapp_cli install` 装进 A/B 槽（运行中的小程序要重启运行时才换成新包）。
-
-### 旧址搬迁记录（2026-09-25）
-
-旧分发站 `https://sq.loliyo.cc/a/posc`（契约与资产同目录）与 `https://sq.loliyc.com/a/posc`（遗留）
-即将过期，已迁到上面的 kashic 地址。逐项核对结果（旧站路径 → 新站路径）：
-
-| 资源 | 旧站 | kashic | 处理 |
-|---|---|---|---|
-| `version4.json` | `/a/posc/version4.json` 200 | `/p/loliapp/version4.json` 200，**服务端生成**、已报 1.15.0 | 已迁 |
-| `shops.json` | `/a/posc/shops.json` 200 | `/p/loliapp/files/shops.json` 200（6059B，内容一致） | 已迁 |
-| `versionInfo.txt` | `/a/posc/versionInfo.txt` 200 | `/p/loliapp/files/versionInfo.txt` 200（10287B，内容一致） | 已迁 |
-| `version.json` | 遗留站 404 | `/p/loliapp/files/version.json` 200 | 已迁 |
-| AMR（`loli_` / `cvi_` / `cva_` / `rka_` / `rk_`） | `/a/posc/<文件>` 200 | `/p/loliapp/files/<文件>` 200，sha256 一致 | 已迁 |
-| Rime 词库 `wanxiang-pure-17.2.5+loli.1.zip` | `/a/posc/…` 200 | `/p/loliapp/files/…` 200，sha256 一致（`a7c5a9ec…`） | 已迁 |
-| `a.tar`（`pages/apps/webui.vue` 的网页包） | **404** | 无此文件 | 两边都没有，属早已失效的引用，本次未处理 |
-| `spell_dict.txt`（`app.js` 的拼写词典） | **404** | 无此文件 | 同上 |
-
-也就是说：**更新链路（版本契约 + 商店列表 + AMR + 词库）已经全部不在旧站上了**；剩下两处旧站引用
-本来就已经 404，功能和本次搬迁无关。要复活它们，需要先把文件本身找回来再发布。
-
-## 部署到设备
+## ARM64 笔端实验后端
 
 ```sh
-adb push <app>.amr /userdisk/Favorite/8001687764241342.amr
-adb shell miniapp_cli install /userdisk/Favorite/8001687764241342.amr
-adb shell miniapp_cli start 8001687764241342 index            # 正常启动计算器
-adb shell miniapp_cli start 8001687764241342 apps_qqbot_entry # 直接进笔上 QQ 入口
+export LOLI_MUSL_PREFIX=/path/to/aarch64-linux-musl-cross/bin/aarch64-linux-musl-
+./scripts/build-pen.sh
 ```
 
-装机经验（真机踩过）：
+静态链接 musl / SDL2 / Yoga / LunaSVG / FreeType，避免替换设备系统库。通过 `--pen-owner <显示宿主PID>` 借用内核已有 DRM 主控描述符，只使用空闲且高于当前画面的 overlay plane；不切模式、不停止宿主。像素缓冲由实验程序自己的 DRM 文件描述符持有。
 
-- 设备端偏好文件在
-  `/userdisk/secondary/miniapp/data/mini_app/pkg/8001687764241342/data/sharedpreferences/preferences.json`。
-  **直接 `adb pull` 会截断**，要先在设备上 `cp` 到 `/tmp` 再拉；重装后 `mkdir -p` 目录再
-  `push` 回去并 `chmod 644`。
-- `miniapp_cli uninstall` 会清掉 Falcon 存储（`preferences.json` 从 ~6KB 变 174B），
-  重装后要重新登录；原生 Dbase（`/userdisk/loli/datas`）不受影响。
-- 同版本号重装也生效（走 A/B 槽），不必先 uninstall。
-- **装完要重启运行时才跑新代码**，不要 `adb reboot`（每次重启都要重新授权 / 重新扫码）。
+默认 60 秒自动退出；可传 `--seconds 15` 指定调试时长。右上角 Exit 或 SIGTERM 均触发资源释放。触摸只独占 sitronix 设备，退出解除；发现图层被别的应用占用立即退出。没有适合的图层/触摸设备就报错，不接管主桌面。
 
-## 交叉编译原生库（X7 / aarch64）
+`tools/chaty_ssh.py` 通过 Chaty 的设备终端执行脚本，需要另行安装 Python websockets，并在运行时从 token 文件读取凭据。只连接明确在线设备，离线回落服务器终端时会拒绝继续。
 
-设备为 Buildroot glibc 2.36，libstdc++ 最高 GLIBCXX_3.4.29（GCC 11）。
-**必须静态链接 libstdc++**，否则 dlopen 报 `GLIBCXX_3.4.30 not found`：
+## AMR 打包
+
+`ui/` 负责系统入口、触摸和原生程序生命周期，实际绘制在 `assets/runtime/loli-frame-lab` 中。0.5.39 起主页面和 lab 页面使用原生 DRM 直显，移除 miniapp Canvas 与整帧像素回传；字体、SVG、快照仍由原生软件渲染器处理。显示层双缓冲提交，不进行系统 modeset，不独占输入。详情与验证见 [原生直显](docs/direct-display.md)。旧 `--canvas` 协议仅保留用于离线像素测试。
+
+设置 `FALCON_SDK_ROOT`、`FALCON_CXX`、`FALCON_STRIP` 和 `LOLI_MUSL_PREFIX`，使用兼容的 Node 18 与 aiot-vue-cli，然后执行：
 
 ```sh
-cd jsapi
-cmake -B build_docker \
-  -DCROSS_TOOLCHAIN_PREFIX=/usr/bin/aarch64-linux-gnu- \
-  -DDEPS_ROOT=$PWD/deps/x7 \
-  -DRIME_DEPS_ROOT=$PWD/deps/x7/rime \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_SHARED_LINKER_FLAGS='-static-libstdc++ -static-libgcc'
-cmake --build build_docker -j4
-cp build_docker/libjsapi_bridge.so produce/libjsapi_bridge_x7.so
+./scripts/build-amr.sh
 ```
 
-（Debian bookworm 的 `gcc-aarch64-linux-gnu` 工具链与设备 glibc 2.36 匹配。）
+AMR 产物位于 `out/`。安装和打开：
 
-## 已知平台限制（X7）
+```sh
+miniapp_cli install /path/to/8001687764241362.0_1_2.amr
+miniapp_cli start 8001687764241362 index
+```
 
-- `<hole>` 的穿透区域（alpha=0）在元素卸载/缩放后**不会重绘**，页面存续期内
-  无法愈合。B 站内嵌播放关闭后通过整体重挂列表子树（`contentEpoch`）以新绘制
-  内容覆盖，副作用是列表回到顶部。
-- 原生 `Video.cleanup()` 需等待管线迁移到 `GST_STATE_NULL` 再释放，否则
-  kmssink 的 DRM 视频平面不会禁用，停止后残留黑帧。
-- `video-player` 组件内部子树会被 `.ov` 弹窗遮罩盖住，需要渲染在视频上方的
-  UI（弹幕/控制栏）必须放到页面根层（zIndex > hole 的 10000）。
+启动日志：`/userdisk/loli-frame-lab/amr.log`。直显版已在 Chaty 9377641 的 ARM64 设备验证。其他型号需分别验证空闲 DRM overlay、显示宿主描述符权限、逻辑方向和原生执行能力。
 
-## 配置
+Canvas 协议测试：
 
-`/etc/miniapp/resources/cfg.json` 支持 `width/height/direction/xoffset/yoffset`，
-原生侧 `Shell.getScreenSize()` 会全部返回，视频坐标按其旋转/偏移映射。
+```sh
+cmake --build build -j4
+python3 scripts/test-canvas.py
+ctest --test-dir build --output-on-failure
+```
+
+AMR 入口和事件分发仍依赖宿主，不等于直接兼容任意原版 AMR 的字节码或私有 JSAPI。普通页面仍为 CPU 软件绘制；0.5.42 起退出快照动画试用 GLES2 缩放、圆角和透明度合成，失败自动软件回退；DRM 负责直显，实际帧率、功耗和长时间运行仍需测量。
+
+## 笔上 QQ 实验（0.2.x）
+
+默认 `index` 页面现在是自研原生渲染的 LoliAPP/QQ 试验界面，旧 Flex/SVG 演示保留在 `lab` 页面。通用绘制能力、业务复用、数据隔离和未完成范围见 [QQ 移植说明](docs/qq-port.md)。干净打包还需 `QQ_NATIVE_LIBRARY` 指向独立 LoliQQ 的 ARM64 `libjsapi_bridge.so`。实验不覆盖原 QQ；需要自行配置在线 NapCat 才能实际聊天。
+
+## LoliAPP 桌面复刻（0.4.0）
+
+默认进入主界面；QQ 保留为内部应用。当前可独立使用科学计算器、文件浏览/小文件预览和备忘录，其余原版工具通过明确的外部入口调用。完整范围和未迁移功能见 [docs/loli-port.md](docs/loli-port.md)。

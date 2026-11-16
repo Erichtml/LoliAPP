@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {FONT_PATH,FONT_SHA256,PersistentFont} from '../ui/src/framework/persistent-font.js';
+let downloads=0,ready=0,command='';
+const cached=new PersistentFont({downloadFile(){downloads++;}}, {exec(){return {output:'READY'};}},()=>ready++);
+assert.equal(cached.start(),false);assert.equal(downloads,0,'Valid persistent font skips download');assert.equal(ready,0);
+let events=[];
+const shell={exec(cmd){command=cmd;return {output:''};},execAsync(cmd){command=cmd;return Promise.resolve({output:'READY'});}};
+const pending=new PersistentFont({downloadFile(url,path,options){downloads++;assert.match(url,/noto-sans-sc/);assert.equal(path,FONT_PATH+'.tmp');assert.equal(options.timeout,300);return {poll(){return events;}};}},shell,()=>ready++);
+assert.equal(pending.start(),true);assert.equal(downloads,1);events=[{type:'progress',downloaded:100,total:200}];pending.poll();assert.equal(ready,0);events=[{type:'done'}];pending.poll();await new Promise(resolve=>setImmediate(resolve));assert.equal(ready,1);assert.match(command,new RegExp(FONT_SHA256));assert.match(command,/sha256sum/);assert.match(command,/mv -f/);
+const failed=new PersistentFont({downloadFile(){return {poll(){return [{type:'error'}];}};}},{exec(){return '';}},()=>ready++);failed.start();failed.poll();assert.equal(ready,1,'Failed download does not activate cache');
+pending.close();cached.close();failed.close();
+console.log('Persistent font cache regressions passed');

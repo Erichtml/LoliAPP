@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {RecentTasks,taskGesture} from '../ui/src/framework/tasks.js';
+import {taskMeta,tasksScene,gestureBar} from '../ui/src/loli/tasks-view.js';
+import {LoliModel,routeFor} from '../ui/src/loli/model.js';
+import {loliScene} from '../ui/src/loli/view.js';
+import {qqScene} from '../ui/src/qq/view.js';
+const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
+const page=new Function('OriginalQQ','Frame','RecentTasks','taskGesture','taskMeta','loliScene','qqScene','setTimeout','clearTimeout','routeFor',source)({}, {stop(){}},RecentTasks,taskGesture,taskMeta,loliScene,qqScene,()=>1,()=>{},routeFor);
+const m=new LoliModel(null,async()=>({}),()=>{});
+const v={...page.methods,_loli:m,_tasks:new RecentTasks(),_alive:true,_hidden:false,canvasWidth:936,canvasHeight:280,_workspace:'loli',_motion:{reset(){}},invalidateCanvas(){},animateCanvas(){},disconnectWS(){},toast(t){this.lastToast=t;}};
+const e=(x,y)=>({changedTouches:[{pageX:x,pageY:y}]});
+v._scene=loliScene(v);v.touchStart(e(400,275));v.touchMove(e(400,200));v.touchEnd(e(400,200));assert.ok(!v._overview,'Locked calculator cannot expose tasks');
+m.unlocked=true;m.page='files';m.files=Array.from({length:30},(_,i)=>({name:'资料'+i+'.txt',size:'1 KB'}));m.fileOffset=80;m.scrollMax=500;v._scene=loliScene(v);m.scrollMax=500;
+v.touchStart(e(400,275));v.touchMove(e(402,220));assert.ok(!v._overview);v._touch.held=true;v.openTasks();assert.equal(v._overview,true);assert.equal(m.fileOffset,80,'Edge swipe must not also scroll files');v.touchEnd(e(402,220));assert.ok(v._tasks.get('files'));
+v._overview=false;v.touchStart(e(400,220));v.touchMove(e(400,170));v.touchEnd(e(400,170));assert.equal(m.fileOffset,130);assert.equal(v._overview,false,'Normal content scroll must not open tasks');
+v.touchStart(e(400,275));v.touchMove(e(500,270));v.touchEnd(e(500,270));assert.equal(v._overview,false,'Horizontal edge swipe must not open tasks');
+v.touchStart(e(400,275));v.touchCancel();v.touchEnd(e(400,210));assert.equal(v._overview,false);
+assert.equal(taskGesture({x:50,y:275},{x:52,y:244}),false);assert.equal(taskGesture({x:50,y:275},{x:52,y:240}),true);
+m.fileOffset=88;v.rememberCurrentTask();m.page='notes';m.note='保留笔记';v.rememberCurrentTask();v._overview=true;await v.selectTask('files');assert.equal(m.page,'files');assert.equal(m.fileOffset,88);assert.equal(m.note,'保留笔记');
+v._tasks.remember({id:'external:missing',external:true,app:{id:'missing',appid:'missing',name:'未安装应用'}});v._overview=true;await v.selectTask('external:missing');assert.equal(v.lastToast,'应用未安装或会员状态尚未确认');
+v._hidden=true;const oldPage=m.page;await v.selectTask('notes');assert.equal(m.page,oldPage,'Hidden page must not switch tasks');v._hidden=false;
+const t=new RecentTasks();for(let i=0;i<20;i++)t.remember({id:String(i),title:'任务'+i,icon:'grid'});assert.equal(t.items.length,10);t.scroll(10000);assert.ok(t.offset>0);t.remove(t.items[0].id);assert.equal(t.items.length,9);t.remember(t.items[0]);assert.equal(t.items.length,9);
+v._tasks=t;v._overview=true;const scene=tasksScene(v);assert.ok(scene.commands.length<2048);const removes=scene.hits.filter(h=>h.action==='taskRemove');assert.ok(removes.every(h=>h.x>=24&&h.x+h.w<=912));assert.ok(removes.length<=4);
+for(const p of ['settings','files','notes','calculator','notifications','media']){m.page=p;const s=loliScene(v);assert.ok(!s.commands.some(c=>c.kind==='rect'&&c.x===0&&c.w===56&&c.h===280),'Old rail survived in '+p);assert.ok(s.hits.some(h=>(h.action==='loliPage'&&h.payload==='desktop')||(p==='files'&&h.action==='storageBack')));}
+await v.dispatchLoli('loliLock');assert.equal(v._overview,false);assert.equal(v._tasks.items.length,0);assert.equal(m.unlocked,false);
+// Portrait input is the exact inverse of the native clockwise rotation.
+m.unlocked=true;m.page='desktop';m.orientation='portrait';v._workspace='loli';v._overview=false;
+m.available=()=>Array.from({length:50},(_,i)=>({id:'test'+i,name:'应用'+i,icon:'grid'}));
+v._scene=loliScene(v);assert.deepEqual(v.point(e(468,140)),{x:140,y:468});
+const pe=(x,y)=>e(y,280-x);
+v.touchStart(pe(240,460));v.touchMove(pe(90,460));v.touchEnd(pe(60,460));
+assert.equal(m.homePage,1);assert.equal(v._homeTween.to,280);
+v._homeTween=null;m.homeOffset=280;v._scene=loliScene(v);
+v.touchStart(pe(130,930));v.touchMove(pe(130,880));assert.equal(v._overview,false,'Swipe waits for hold');v._touch.held=true;v.openTasks();assert.equal(v._overview,true,'Portrait bottom edge hold opens tasks');
+v.touchCancel();
+m.destroy();console.log('PASS edge gesture arbitration, lock gate, task restoration, bounded records, clipped remove buttons, and rail removal');

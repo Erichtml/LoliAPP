@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {AppPages} from '../ui/src/ports/manager.js';
+import {portScene} from '../ui/src/ports/view.js';
+import {openHostKeyboard,registerLocalKeyboard} from '../ui/src/qq/res/loli-host.js';
+const calls=[];const bridge={Video:{play(...args){calls.push(args);return true;},stop(){},release(){}},Dbase:{read(){},write(){}},Datas:{read(){},write(){}},Fetch:{},Shell:{}};
+const host={_workspace:'qq',_loli:{orientation:'landscape'},invalidateCanvas(){},canvasWidth:960,canvasHeight:280};
+const manager=host._appPages=new AppPages(host,bridge);
+let pending=openHostKeyboard('draft');assert.equal(host._workspace,'keyboard');let scene=portScene(host);assert.equal(scene.portrait,false);assert.equal(scene.w,936);assert.ok(scene.at(340,96));await manager.action({method:'canvasKeyboard',args:['insert','!']});await manager.action({method:'canvasKeyboard',args:['done']});assert.equal(await pending,'draft!');assert.equal(host._workspace,'qq');
+host._loli.orientation='portrait';pending=openHostKeyboard('draft');scene=portScene(host);assert.equal(scene.portrait,true);await manager.action({method:'canvasKeyboard',args:['cancel']});assert.equal(await pending,null);assert.equal(host._workspace,'qq');
+manager.openVideo('https://example.invalid/test.mp4','测试');assert.equal(host._workspace,'player');assert.equal(calls.length,1);scene=portScene(host);assert.ok(scene.commands.some(c=>c.kind==='videoHole'));await manager.action({method:'nativeVideo',args:['close']});assert.equal(host._workspace,'qq');assert.equal(manager.nativePlayer.active,false);
+const root=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8');assert.ok(root.includes("['port','keyboard','player'].includes(this._workspace)?portScene(this)"),'Root must render both keyboard and player workspaces');
+const managerSource=readFileSync(new URL('../ui/src/ports/manager.js',import.meta.url),'utf8');assert.ok(!managerSource.includes('Bili.methods.openPlayerWithCallback.call'),'Bili playback must not invoke Vue route');
+registerLocalKeyboard(null);console.log('PASS local input from QQ, landscape/portrait keyboard, cancel/confirm, internal video surface and return route');

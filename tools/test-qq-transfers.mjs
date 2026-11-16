@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {filePayload,startVoice,stopVoice,pauseTransfer,sendFile} from '../ui/src/qq/mobile-transfer.js';
+import {sendForward} from '../ui/src/qq/mobile-forward.js';
+import {searchHistory} from '../ui/src/qq/mobile-search.js';
+const a={type:'private',id:'1'},b={type:'group',id:'1'};
+const v={currentChat:a,qqConnectionReady:true,invalidateCanvas(){},toast(t){this.lastToast=t;},describeOneBotFailure:(_p,f)=>f,_qqTransferIO:{run:async cmd=>cmd.startsWith('wc')?'3':'YWJj',pause(){}}};
+assert.deepEqual(await filePayload(v,"/userdisk/a'b"),{name:"a'b",file:'base64://YWJj',size:3});
+await assert.rejects(filePayload(v,'/etc/passwd'));
+v._qqTransferIO.run=async cmd=>cmd.startsWith('wc')?'4':'YWJj';await assert.rejects(filePayload(v,'/userdisk/truncated'));
+let ready,starts=0,stops=0;v._qqTransferIO.run=()=>new Promise(r=>ready=r);v.getVideoModule=()=>({startRecord(){starts++;return true;},stopRecord(){stops++;}});
+const recording=startVoice(v);v.currentChat=b;ready('');await recording;assert.equal(starts,0,'late recorder must not start in another chat');
+v._qqTransferIO.run=async()=>'';await startVoice(v);assert.equal(starts,1);assert.equal(v._qqRecording.owner.type,'group');pauseTransfer(v);assert.equal(stops,1);assert.equal(v._qqRecording,null);
+v._qqPendingFile={owner:a,name:'test.txt',file:'base64://YWJj'};let cb;v.requestNapCatAction=(action,params,callback)=>{assert.equal(action,'upload_private_file');assert.equal(params.user_id,'1');cb=callback;};sendFile(v);cb({status:'failed',retcode:1});assert.ok(v._qqPendingFile,'failure keeps pending file');sendFile(v);cb({status:'ok',retcode:0});assert.equal(v._qqPendingFile,null);
+v._qqForwardMessages=[{text:'one'},{text:'two'}];v._qqForwardTarget=b;v._qqForwardOwner='private:1';v._qqForwardMode='separate';let calls=0;v.requestNapCatAction=(_a,p,callback)=>callback(++calls===1?{status:'ok'}:{status:'failed'});await sendForward(v);assert.equal(v._qqForwardMessages.length,1);assert.equal(v._qqForwardMessages[0].text,'two');assert.equal(v._qqForwardBusy,false);
+v._panel='searchMessages';v.messages=[{msgId:'new',text:'needle'}];v.$qqDbase={read:key=>key.includes('meta')?{sealed:1}:key.endsWith('_1')?[{msgId:'older',text:'needle'}]:[{msgId:'oldest',text:'needle'},{msgId:'new',text:'needle'}]};v._messageQuery='needle';await searchHistory(v);assert.equal(v._qqSearchTotal,3);assert.equal(v._qqSearchResults.length,3);assert.equal(v._qqSearchBusy,false);
+console.log('PASS QQ transfer validation, recorder lifecycle and chat identity, acknowledged file retry, partial forwarding and archive search');

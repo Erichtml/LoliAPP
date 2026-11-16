@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {writeFileSync,mkdirSync} from 'node:fs';
+import {DeviceStatus,parseDeviceStatus,STATUS_COMMAND} from '../ui/src/framework/device-status.js';
+import {LoliModel,routeFor} from '../ui/src/loli/model.js';
+import {loliScene} from '../ui/src/loli/view.js';
+const raw='__BATTERY__\n73\nCharging\n__WIFI__\nwpa_state=COMPLETED\n__BT__\nController AA:BB\nPowered: yes\n__END__\n';
+assert.deepEqual(parseDeviceStatus(raw),{battery:73,charging:true,wifi:true,bluetooth:true});
+assert.deepEqual(parseDeviceStatus('__BATTERY__\n999\n__WIFI__\nwpa_state=DISCONNECTED\n__BT__\nPowered: no\n__END__'),{battery:null,charging:false,wifi:false,bluetooth:false});
+assert.deepEqual(parseDeviceStatus('missing'),{battery:null,charging:false,wifi:null,bluetooth:null});
+assert.ok(!/scan|power on|connect |pair /.test(STATUS_COMMAND));
+let reads=0,updates=0,resolve;
+const reader=new DeviceStatus(null,()=>updates++);reader.runner.run=()=>{reads++;return new Promise(r=>{resolve=r;});};
+const first=reader.refresh(1000);await reader.refresh(2000);assert.equal(reads,1);resolve(raw);await first;assert.equal(updates,1);
+await reader.refresh(30999);assert.equal(reads,1);const late=reader.refresh(31000);assert.equal(reads,2);reader.pause();resolve(raw);await late;assert.equal(updates,1,'A hidden-page response must be discarded');
+reader.runner.run=async()=>{throw Error('offline');};await reader.refresh(32000);assert.equal(reader.value.battery,null);reader.pause();
+const model=new LoliModel(null,async()=>({}),()=>{});model.unlocked=true;model.page='desktop';model.clock='09:41';model.date='11月12日 星期四';model.deviceStatus=parseDeviceStatus(raw);
+model.apps=[{appid:'8001687764241341',appName:'LoliAPP'},{appid:'123456789',appName:'测试应用',props:{supportUnInstall:true}},{appid:'123456789',appName:'重复',props:{supportUnInstall:true}},{appid:'987654321',appName:'系统服务',props:{supportUnInstall:false}},{appid:'135792468',appName:'系统核心'},{appid:'8001687764241362'}];
+assert.equal(model.available().filter(a=>a.appid==='123456789').length,1);
+assert.ok(!model.available().some(a=>a.appid==='987654321'||a.appid==='135792468'),'Built-in packages must stay out of the home app list');
+assert.ok(!model.available().some(a=>a.appid==='8001687764241362'));
+const original=model.available().find(a=>a.id==='loliapp');assert.equal(routeFor(model,original),'falcon://8001687764241341/index');
+assert.ok(!model.available().some(a=>a.tier));
+const dir='out/status-home';mkdirSync(dir,{recursive:true});
+for(const orientation of ['portrait','landscape']){
+ model.orientation=orientation;model.homePage=0;model.homeOffset=0;
+ const view={_loli:model,chatList:[{unread:12}]};const scene=loliScene(view);
+ for(const a of model.available())assert.ok(scene.hits.some(h=>h.action==='loliApp'&&h.payload.id===a.id),a.id);
+ assert.ok(scene.commands.some(c=>c.text==='09:41'));assert.ok(scene.commands.some(c=>c.text==='73%'));assert.ok(scene.commands.some(c=>c.text==='12'));
+ assert.ok(!scene.hits.some(h=>h.payload==='apps'));assert.ok(scene.hits.some(h=>h.payload==='notifications'));
+ for(const h of scene.hits)assert.ok(h.x>=0&&h.y>=0&&h.x+h.w<=scene.w&&h.y+h.h<=scene.h,JSON.stringify(h));
+ writeFileSync(dir+'/'+orientation+'.json',scene.serialize());
+ model.page='apps';assert.deepEqual(loliScene(view).commands,scene.commands,'Legacy library route must display the same home');model.page='desktop';
+}
+model.openPage('apps');assert.equal(model.page,'desktop');model.destroy();
+console.log('PASS real status parsing, throttling, concurrency, hide cancellation, all-app home, installed routes and library alias');
