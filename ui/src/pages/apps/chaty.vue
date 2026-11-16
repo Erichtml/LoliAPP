@@ -642,6 +642,7 @@
 </template>
 
 <script>
+import { setTimeout, setInterval, clearTimeout, clearInterval } from '../../res/runtime-timers.js';
 import { AUTH_GET_URL, AUTH_LOGIN_URL, CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
@@ -668,10 +669,10 @@ function buildChatyMemeToken(id) {
 }
 
 const ALBUM_DIR = '/userdisk/Pictures';
-// 2026-11-07：chaty 已迁新 43 机（43.240.127.120:66），笔端按主人要求 IP 直连，
-// 不再经 chaty.loliyc.com（DNS 在 130）的 socat 转发。媒体 URL 服务端按 Host 生成，
-// 直连后即为 http://43.240.127.120:66/media/…，同样不走转发。
-const DEFAULT_WS_URL = 'ws://43.240.127.120:66/';
+// 2026-11-16：43.240.127.120 整机失联，chaty 切回本机域名入口 chaty.loliyc.com:66，
+// 后续 IP 变动只需改 DNS，无需重新发版。媒体 URL 服务端按 Host 生成，
+// 即为 http://chaty.loliyc.com:66/media/…，同样走域名。
+const DEFAULT_WS_URL = 'ws://chaty.loliyc.com:66/';
 const CHATY_DB_KEY_INIT = 'chaty_db_init';
 const CHATY_DB_KEY_DESKTOP_NOTICE = 'chaty_desktop_notice_enabled';
 const CHATY_DB_KEY_POPUP_NOTICE = 'chaty_popup_notice_enabled';
@@ -1131,25 +1132,33 @@ export default {
   },
   mounted: function () {
     var self = this;
+    this._chatyPageDestroyed = false;
+    this._chatyCoverTimers = [];
     // 启动动画（参考 bilis）：图标弹出；背后继续跑初始化，完成后淡出罩子
     var bootT0 = Date.now();
-    setTimeout(function () { self.iconScale = 1; }, 350);
+    this._chatyCoverTimers.push(setTimeout(function () { if (!self._chatyPageDestroyed) self.iconScale = 1; }, 16));
     self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
     var initialize = function (attempt) {
-      if (self._chatyBridgeReady) return;
+      if (self._chatyPageDestroyed || self._chatyBridgeReady) return;
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
 
       var actualM = M && M.default ? M.default : M;
-      if ((!actualM || !actualM.Dbase || !actualM.Fetch || !actualM.Shell) && attempt < 8) {
+      var store = actualM && (actualM.Datas || actualM.Dbase);
+      if ((!store || typeof store.read !== 'function') && attempt < 8) {
         self._chatyBridgeInitTimer = setTimeout(function () { initialize(attempt + 1); }, 250);
         return;
       }
 
       self._chatyBridgeInitTimer = null;
-      self._chatyBridgeReady = !!actualM;
+      self._chatyBridgeReady = !!(store && typeof store.read === 'function');
+      if (!self._chatyBridgeReady) {
+        self.queueCoverReveal(bootT0);
+        if (self.toast) self.toast('聊天组件尚未就绪，请稍后重试');
+        return;
+      }
       self.initChatyBridge(actualM);
       if (actualM && actualM.Shell) {
         self.shell = actualM.Shell;
@@ -1161,7 +1170,7 @@ export default {
       // 好友/群/会话列表由 setupFixedConnection → _startBgSync → _fullSyncFromDB
       // 统一加载，这里不再重复读一遍（打开页面的卡顿来源之一）
       self.setupFixedConnection();
-      // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
+      // 数据就绪即淡出，不再为动画额外等待。
       self.queueCoverReveal(bootT0);
       // Normally desktop.vue owns the persistent Chaty engine and answers
       // fg_opened immediately. Direct page launches do not mount desktop at
@@ -1173,11 +1182,15 @@ export default {
         self._chatyLocalBgOwned = true;
         self.initChatyBackground(actualM);
         self._notifyBgEngine('fg_opened', {});
-      }, 1200);
+      }, 200);
     };
-    self._chatyBridgeInitTimer = setTimeout(function () { initialize(0); }, 450);
+    self._initializeChatyPage = initialize;
+    initialize(0);
   },
   beforeDestroy: function () {
+    this._chatyPageDestroyed = true;
+    (this._chatyCoverTimers || []).forEach(function (id) { clearTimeout(id); });
+    this._chatyCoverTimers = [];
     if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._chatyBridgeInitTimer) clearTimeout(this._chatyBridgeInitTimer);
     this._chatyBridgeInitTimer = null;
@@ -1193,6 +1206,9 @@ export default {
     // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
     if (this.showCover) { this.showCover = false; }
     markDesktopActivity(this, 'apps_chaty');
+    if (!this._chatyBridgeReady && this._initializeChatyPage && !this._chatyBridgeInitTimer) {
+      this._initializeChatyPage(0);
+    }
     // ★ 每次进入 chaty：已连接则请求最新身份（昵称/头像由服务端按砂糖云最新值返回）
     if (this.wsConnected && this._notifyBgEngine) {
       try { this._notifyBgEngine('refresh', {}); } catch (e) {}
@@ -1211,26 +1227,25 @@ export default {
   },
 
   methods: {
-    // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
+    // 启动罩子：初始化完成后下一拍淡出。
     queueCoverReveal: function (t0) {
       var self = this;
-      if (self._coverQueued || self._coverRevealed) return;
+      if (self._chatyPageDestroyed || self._coverQueued || self._coverRevealed) return;
       self._coverQueued = true;
-      var wait = Math.max(0, 900 - (Date.now() - (t0 || 0)));
-      setTimeout(function () { self.revealCover(); }, wait);
+      self._chatyCoverTimers.push(setTimeout(function () { self.revealCover(); }, 0));
     },
     revealCover: function () {
       var self = this;
-      if (self._coverRevealed) return;
+      if (self._chatyPageDestroyed || self._coverRevealed) return;
       self._coverRevealed = true;
       if (self._coverRevealTimer) { clearTimeout(self._coverRevealTimer); self._coverRevealTimer = null; }
       // 不用 CSS transition：笔端 Weex 移除“正处于过渡中的全屏视图”会留下
       // 看不见的原生残影层，继续拦截点击（设置/头像/按钮全点不动的根源）。
       // 改两步手写降透明度，随后 v-if 拆除；再叠多重冗余兜底
       self.coverOpacity = 0.5;
-      setTimeout(function () { self.showCover = false; }, 130);
-      setTimeout(function () { self.showCover = false; }, 1500);
-      setTimeout(function () { self.showCover = false; }, 4000);
+      self._chatyCoverTimers.push(setTimeout(function () { if (!self._chatyPageDestroyed) self.showCover = false; }, 130));
+      self._chatyCoverTimers.push(setTimeout(function () { if (!self._chatyPageDestroyed) self.showCover = false; }, 1500));
+      self._chatyCoverTimers.push(setTimeout(function () { if (!self._chatyPageDestroyed) self.showCover = false; }, 4000));
     },
     forceHideCover: function () {
       // 点罩子任意处立即拆除（当“跳过动画”用）；同时是兜底自愈入口
@@ -1446,6 +1461,7 @@ export default {
       return width;
     },
     resetForegroundSessionState: function () {
+      if (this.failPendingOutgoingMessages) this.failPendingOutgoingMessages('会话已刷新');
       this.currentChat = null;
       this.selectedMsg = null;
       this.selectedGroupMember = null;
@@ -1691,6 +1707,7 @@ export default {
       // _startBgSync 内部会调用 _fullSyncFromDB，首次进入时已完成全量同步；
       // 手动刷新场景由 refreshData 自己先调 _fullSyncFromDB，这里不再重复
       if (this._startBgSync) this._startBgSync();
+      if (force !== true && this._bgStateSeen && this.wsConnected) return;
 
       var self = this;
 
@@ -1737,7 +1754,7 @@ export default {
       //   验证结果三态：cookie=有效；'expired'=服务端明确判定过期且账号密码重登也明确失败；
       //   null=网络异常/结果不明——保持登录态不动，继续用本地 cookie 尝试连接
       this.verifySugarCookieForChaty(function (cookie) {
-        if (cookie) {
+        if (cookie && cookie !== 'expired') {
           self.wsToken = cookie;
           self.sugarAuth = true;
           // 异步补本机 MAC 到 transportMac（mac_address 字段用），
@@ -2313,13 +2330,14 @@ export default {
 
     openInputKB: function () {
       if (!this.currentChat) return;
-      if (!this.wsConnected) return;
+      if (!this.wsConnected) { this.toast('尚未连接，请连接后重试'); return; }
       
       var self = this;
-      self.callKeyboard('', function (val) {
+      self.callKeyboard(self._chatyDraftText || '', function (val) {
         var text = (val || '').trim();
         if (text.length > 0 || self.pendingImages.length > 0) {
-          self.sendWithImages(text);
+          self._chatyDraftText = text;
+          if (self.sendWithImages(text)) self._chatyDraftText = '';
         }
       });
     },
@@ -2334,8 +2352,8 @@ export default {
         }
       }
       if (msg) {
-        this.doSend(msg);
-        this.pendingImages = [];
+        if (this.doSend(msg) === true) { this.pendingImages = []; return true; }
+        return false;
       }
     },
 
@@ -2449,7 +2467,7 @@ export default {
     getMessageMetaText: function(m) {
       if (!m) return '';
       if (m.sendStatus === 'sending') return '发送中';
-      if (m.sendStatus === 'failed') return '发送失败';
+      if (m.sendStatus === 'failed') return m.sendError || '发送失败';
       return '';
     },
 
