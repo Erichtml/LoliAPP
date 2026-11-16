@@ -27,6 +27,8 @@ struct Renderer {
  EGLDisplay display=EGL_NO_DISPLAY;EGLContext context=EGL_NO_CONTEXT;EGLSurface surface=EGL_NO_SURFACE;
  struct Asset{GLuint texture=0;uint32_t w=0,h=0;};std::map<uint32_t,Asset> assets;size_t assetBytes=0;GLuint sceneProgram=0,backdrop=0;
  GLuint program=0,textures[3]{},fbo=0;int width=0,height=0,sw=0,sh=0,bw=0,bh=0;std::string name;
+ std::map<GLuint,std::map<std::string,GLint>> locations;
+ GLint uniformLocation(GLuint p,const char*n){auto&table=locations[p];auto it=table.find(n);if(it!=table.end())return it->second;const GLint result=glGetUniformLocation(p,n);table.emplace(n,result);return result;}
  void*(*createGBM)(int)=nullptr;void(*destroyGBM)(void*)=nullptr;
  #define DECLARE(f) decltype(&::f) f=nullptr;
  EGL_FUNCTIONS(DECLARE) GL_FUNCTIONS(DECLARE)
@@ -99,7 +101,7 @@ struct Renderer {
   else if(c.uploadShot)glTexSubImage2D(GL_TEXTURE_2D,0,0,0,sw,sh,GL_RGBA,GL_UNSIGNED_BYTE,memory+lflgpu::planeBytes);
   glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,textures[2],0);if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("GPU framebuffer incomplete");
   glViewport(0,0,width,height);glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glUseProgram(program);
-  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textures[0]);glUniform1i(glGetUniformLocation(program,"background"),0);glUniform1i(glGetUniformLocation(program,"snapshot"),1);glUniform2f(glGetUniformLocation(program,"size"),width,height);glUniform4f(glGetUniformLocation(program,"box"),c.x,c.y,c.w,c.h);glUniform1f(glGetUniformLocation(program,"radius"),std::max(0.f,std::min(c.radius,std::min(c.w,c.h)*.5f)));glUniform1f(glGetUniformLocation(program,"opacity"),c.opacity);
+  glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,textures[0]);glUniform1i(uniformLocation(program,"background"),0);glUniform1i(uniformLocation(program,"snapshot"),1);glUniform2f(uniformLocation(program,"size"),width,height);glUniform4f(uniformLocation(program,"box"),c.x,c.y,c.w,c.h);glUniform1f(uniformLocation(program,"radius"),std::max(0.f,std::min(c.radius,std::min(c.w,c.h)*.5f)));glUniform1f(uniformLocation(program,"opacity"),c.opacity);
   const GLfloat vertices[]={-1,-1,3,-1,-1,3};glEnableVertexAttribArray(0);glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,vertices);glDrawArrays(GL_TRIANGLES,0,3);
   glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,memory+lflgpu::planeBytes*2);if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("GPU draw/readback error");
  }
@@ -113,18 +115,19 @@ struct Renderer {
   if(bw!=width||bh!=height){glBindTexture(GL_TEXTURE_2D,backdrop);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);bw=width;bh=height;}
   glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,textures[2],0);if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("GPU scene framebuffer incomplete");
   glViewport(0,0,width,height);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glClearColor(21.f/255,23.f/255,27.f/255,1);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(sceneProgram);glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
-  auto uniform=[&](const char*n){return glGetUniformLocation(sceneProgram,n);};
+  GLuint boundTexture=0;bool blending=true;int lastX=-1,lastY=-1,lastW=-1,lastH=-1;
+  auto uniform=[&](const char*n){return uniformLocation(sceneProgram,n);};
   glUniform1i(uniform("source"),0);glUniform2f(uniform("size"),width,height);glEnableVertexAttribArray(0);
   for(const auto&o:ops){
-   if(o.kind==lflgpu::Drop){auto it=assets.find(o.id);if(it!=assets.end()){assetBytes-=size_t(it->second.w)*it->second.h*4;glDeleteTextures(1,&it->second.texture);assets.erase(it);}continue;}
-   if(o.kind==lflgpu::Upload){const uint64_t bytes=uint64_t(o.width)*o.height*4;if(!o.id||!o.width||!o.height||o.width>4096||o.height>4096||uint64_t(o.offset)+bytes>h.bytes||assets.count(o.id)||assetBytes+bytes>48*1024*1024)throw std::runtime_error("Invalid GPU texture upload");Asset a;a.w=o.width;a.h=o.height;glGenTextures(1,&a.texture);glBindTexture(GL_TEXTURE_2D,a.texture);textureParameters();glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,a.w,a.h,0,GL_RGBA,GL_UNSIGNED_BYTE,memory+o.offset);assets[o.id]=a;assetBytes+=bytes;continue;}
+   if(o.kind==lflgpu::Drop){auto it=assets.find(o.id);if(it!=assets.end()){assetBytes-=size_t(it->second.w)*it->second.h*4;glDeleteTextures(1,&it->second.texture);assets.erase(it);boundTexture=0;}continue;}
+   if(o.kind==lflgpu::Upload){const uint64_t bytes=uint64_t(o.width)*o.height*4;if(!o.id||!o.width||!o.height||o.width>4096||o.height>4096||uint64_t(o.offset)+bytes>h.bytes||assets.count(o.id)||assetBytes+bytes>48*1024*1024)throw std::runtime_error("Invalid GPU texture upload");Asset a;a.w=o.width;a.h=o.height;glGenTextures(1,&a.texture);glBindTexture(GL_TEXTURE_2D,a.texture);textureParameters();glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,a.w,a.h,0,GL_RGBA,GL_UNSIGNED_BYTE,memory+o.offset);assets[o.id]=a;assetBytes+=bytes;boundTexture=a.texture;continue;}
    if(!std::isfinite(o.x)||!std::isfinite(o.y)||!std::isfinite(o.w)||!std::isfinite(o.h)||!std::isfinite(o.radius)||!std::isfinite(o.opacity)||!(o.w>0&&o.h>0)||o.w>4096||o.h>4096)throw std::runtime_error("Invalid GPU shape");
-   const int x=std::max(0,int(o.clipX)),y=std::max(0,int(o.clipY)),right=std::min(width,int(o.clipX)+std::max(0,int(o.clipW))),bottom=std::min(height,int(o.clipY)+std::max(0,int(o.clipH)));if(right<=x||bottom<=y)continue;
-   glEnable(GL_SCISSOR_TEST);glScissor(x,height-bottom,right-x,bottom-y);float mode=0;
-   if(o.kind==lflgpu::Texture){auto it=assets.find(o.id);if(it==assets.end())throw std::runtime_error("GPU texture missing");glBindTexture(GL_TEXTURE_2D,it->second.texture);mode=1;}
-   else if(o.kind==lflgpu::Glass){glBindTexture(GL_TEXTURE_2D,backdrop);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width,height);mode=2;}
+   const int x=std::max({0,int(o.clipX),int(std::floor(o.x))}),y=std::max({0,int(o.clipY),int(std::floor(o.y))}),right=std::min({width,int(o.clipX)+std::max(0,int(o.clipW)),int(std::ceil(o.x+o.w))}),bottom=std::min({height,int(o.clipY)+std::max(0,int(o.clipH)),int(std::ceil(o.y+o.h))});if(right<=x||bottom<=y)continue;
+   glEnable(GL_SCISSOR_TEST);if(x!=lastX||height-bottom!=lastY||right-x!=lastW||bottom-y!=lastH){lastX=x;lastY=height-bottom;lastW=right-x;lastH=bottom-y;glScissor(lastX,lastY,lastW,lastH);}float mode=0;
+   if(o.kind==lflgpu::Texture){auto it=assets.find(o.id);if(it==assets.end())throw std::runtime_error("GPU texture missing");if(boundTexture!=it->second.texture){glBindTexture(GL_TEXTURE_2D,it->second.texture);boundTexture=it->second.texture;}mode=1;}
+   else if(o.kind==lflgpu::Glass){glBindTexture(GL_TEXTURE_2D,backdrop);boundTexture=backdrop;glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width,height);mode=2;}
    else if(o.kind!=lflgpu::Rect&&o.kind!=lflgpu::Hole)throw std::runtime_error("Unknown GPU operation");
-   if(o.kind==lflgpu::Hole)glDisable(GL_BLEND);else glEnable(GL_BLEND);
+   const bool blend=o.kind!=lflgpu::Hole;if(blending!=blend){blend?glEnable(GL_BLEND):glDisable(GL_BLEND);blending=blend;}
    glUniform4f(uniform("box"),o.x,o.y,o.w,o.h);glUniform4f(uniform("tint"),o.r,o.g,o.b,o.a);glUniform1f(uniform("radius"),std::max(0.f,std::min(o.radius,std::min(o.w,o.h)*.5f)));glUniform1f(uniform("opacity"),std::max(0.f,std::min(o.opacity,1.f)));glUniform1f(uniform("refraction"),std::max(0.f,std::min(o.refraction,8.f)));glUniform1f(uniform("mode"),mode);
    const float l=o.x/width*2-1,r=(o.x+o.w)/width*2-1,t=1-o.y/height*2,b=1-(o.y+o.h)/height*2;const GLfloat vertices[]={l,t,l,b,r,t,r,b};glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,vertices);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
   }
