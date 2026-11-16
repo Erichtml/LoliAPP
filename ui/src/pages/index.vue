@@ -7,6 +7,7 @@
 <script>
 import {Scene} from '../framework/scene';
 import globalModule from 'global';
+import * as featureCores from 'labcores';
 import {createScans} from '../ports/original/res/scans';
 import {PersistentFont} from '../framework/persistent-font';
 import {NavigationMotion} from '../framework/navigation-motion';
@@ -85,7 +86,7 @@ export default {
     if(bridgeModule){try{bridgeModule.KeyboardServices={createScans,global:new globalModule.Global()};}catch(e){bridgeModule.KeyboardServices={createScans};}}
     this._alive=true;this._hidden=false;this._listOffset=0;this._messageOffset=0;
     this._panel='';this._draft='';this._scene=null;this._lastScene='';this._imageJobs={};this._imageQueue=[];this._bootError='';this._inputEpoch=0;
-    this._systemSettings=new SystemSettings(bridgeModule&&bridgeModule.Shell,()=>this.invalidateCanvas());this._tasks=new RecentTasks();this._overview=false;this._workspace='loli';this._loli=new LoliModel(bridgeModule,hostRequest,()=>this.invalidateCanvas());this._appPages=new AppPages(this,bridgeModule);this._motion=new SceneMotion();this._qqBridge=bridgeModule;this._sceneDirty=true;this._msgRevision=0;this._frameStats={frames:0,buildMs:0,renderMs:0,putMs:0};
+    this._featureCores=featureCores;this._systemSettings=new SystemSettings(bridgeModule&&bridgeModule.Shell,()=>this.invalidateCanvas());this._tasks=new RecentTasks();this._overview=false;this._workspace='loli';this._loli=new LoliModel(bridgeModule,hostRequest,()=>this.invalidateCanvas());this._appPages=new AppPages(this,bridgeModule);this._motion=new SceneMotion();this._qqBridge=bridgeModule;this._sceneDirty=true;this._msgRevision=0;this._frameStats={frames:0,buildMs:0,renderMs:0,putMs:0};
     this._tasksEvent=()=>{if(this._hidden)this._tasksPending=true;else this.openTasks();};try{$falcon.on('framelab_tasks',this._tasksEvent);}catch(e){}
     lifecycle.hide=()=>this.suspendCanvas();lifecycle.show=()=>this.resumeCanvas();
     this._fontCache=new PersistentFont(bridgeModule&&bridgeModule.Fetch,bridgeModule&&bridgeModule.Shell,()=>{if(!this._alive||this._hidden||!this._canvasReady)return;Frame.stop();this._canvasReady=false;this._lastScene='';this._defer(()=>this.setupCanvas(),100);});this._fontCache.start();this._loli.updater.resume();

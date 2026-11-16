@@ -153,3 +153,8 @@ featureBridge将Fetch构造器统一为实例、保留静态WebSocket并删除�
 
 
 2026-11-16 用户授权发布0.5.75：公网包、商店1362条目及自动更新feed已回读验证。包9869942字节，SHA256 `1feec9bf79faabd165bad314a344c2bb30b64c471cf6c0cedb66ecc4454a41f9`。包含0.5.74停顿风险优化和CWS WebSocket兼容修复；未装机。
+
+
+### 0.5.76 CWS启动require错误修复（未发布/未装机）
+
+CWS/AI启动原先依赖manager内require(labcores)，实际ES模块环境缺少require；改为入口静态import原生模块并在AppPages初始化前注入。此前模拟核心注入掩盖真实启动路径，补充入口加载回归。全部原有JS回归通过。真实服务器连接仍待真机验证。

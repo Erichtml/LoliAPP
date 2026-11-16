@@ -53,7 +53,8 @@ export class AppPages {
  }
  boot(id,p){
   if(id==='assis'||id==='rccws'){
-   const cores=this.host._featureCores||require('labcores');
+   const cores=this.host._featureCores;
+   if(!cores)throw new Error('原生功能模块未加载，请重新安装完整应用');
    const profile=id==='rccws'?this.cwsProfiles.current:'default',kind=id==='rccws'&&profile!=='default'?id+'_'+profile:id;
    const bridge=featureBridge(this.bridge,kind,cores,()=>this.host._loli.session||null,{importLegacy:profile==='default'});
    p._featureBridge=bridge;p.splashShow=false;
