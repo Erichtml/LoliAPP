@@ -83,8 +83,9 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
   label: '重庆电信专线',
   // 2026-11-16：43.240.127.120 整机失联，ForAPI 与 chaty 均切回本机。
   // 笔端走域名入口，后续 IP 再变时只需改 DNS，无需重新发版。
+  // chaty 改走 nginx 443 wss 路径 /ws，避免部分地区封锁非标准端口 66。
   apiBaseUrl: 'https://api.loliyc.com',
-  chatyWsUrl: 'ws://chaty.loliyc.com:66/'
+  chatyWsUrl: 'wss://chaty.loliyc.com/ws'
 };
 
 export const NETWORK_ROUTE_OPTIONS = [
@@ -210,7 +211,8 @@ function applyNetworkRouteConfig(mode) {
   // 兜底头像必须全端同源：手机 Chaty 用的是 api.loliyc.com，若按线路取
   // 重庆 183 的 /avatar，两个实例各自随机出图，同一用户两端头像不一致。
   CHATY_AVATAR_URL = httpDegrade('https://api.loliyc.com/avatar');
-  CHATY_WS_URL = config.chatyWsUrl.replace(/^wss:/, 'ws:');
+  // chaty WS 改走 443 wss 路径，不再降级为 ws，避免端口封锁与 HTTP->HTTPS 重定向。
+  CHATY_WS_URL = config.chatyWsUrl;
 }
 
 export function setActiveNetworkRoute(mode) {

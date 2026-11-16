@@ -669,10 +669,9 @@ function buildChatyMemeToken(id) {
 }
 
 const ALBUM_DIR = '/userdisk/Pictures';
-// 2026-11-16：43.240.127.120 整机失联，chaty 切回本机域名入口 chaty.loliyc.com:66，
-// 后续 IP 变动只需改 DNS，无需重新发版。媒体 URL 服务端按 Host 生成，
-// 即为 http://chaty.loliyc.com:66/media/…，同样走域名。
-const DEFAULT_WS_URL = 'ws://chaty.loliyc.com:66/';
+// 2026-11-16：43.240.127.120 整机失联，chaty 改走 nginx 443 wss 路径 /ws，
+// 避免部分地区封锁非标准端口 66；后续 IP 变动只需改 DNS，无需重新发版。
+const DEFAULT_WS_URL = 'wss://chaty.loliyc.com/ws';
 const CHATY_DB_KEY_INIT = 'chaty_db_init';
 const CHATY_DB_KEY_DESKTOP_NOTICE = 'chaty_desktop_notice_enabled';
 const CHATY_DB_KEY_POPUP_NOTICE = 'chaty_popup_notice_enabled';
