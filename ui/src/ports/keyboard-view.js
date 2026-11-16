@@ -18,7 +18,7 @@ export function keyboardScene(k){
  k.textOffset=Math.max(0,Math.min(maxOffset,k.textOffset||0));k.editorRect={x:px,y:py,w:pw,h:ph};
  const start=Math.floor(k.textOffset/26),range=k.range?k.range():[cursor,cursor];
  s.withClip([px,py,pw,ph],()=>{
-  
+
   for(let i=start;i<Math.min(rows.length,start+Math.ceil(ph/26)+1);i++){
    const row=rows[i],y=py+i*26-k.textOffset;
    for(const c of row.cells){if(c.start>=range[0]&&c.end<=range[1]&&range[0]!==range[1])s.rect(px+c.x,y,c.w,26,dark?'#334b65':'#cce0ff');text(c.label,px+c.x,y,c.w,26,17,ink);hit(px+c.x,y,c.w,26,'position',c.start);}
