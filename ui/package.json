@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241341",
-  "version": "2.0.104",
+  "version": "2.2.0",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -23,7 +23,6 @@
       }
     }
   },
-  "icon": "res/ios_icon.png",
   "single-js-bundle": false,
   "scripts": {
     "patch:toolchain": "mkdir -p libs && node ../tools/patch_aiot_toolchain.js",
@@ -32,6 +31,7 @@
     "test:auth": "node ../tools/test_auth_state_machines.js",
     "test:chatty": "node ../tools/test_chatty_avatar_resolution.js",
     "test:qqbot": "node ../tools/test_qqbot_payloads.js",
+    "test:qqbot-direct": "node --experimental-loader=../tools/qq_esm_loader.mjs ../tools/test_qqbot_direct.mjs",
     "test:qqbot-send": "node --experimental-loader=../tools/qq_esm_loader.mjs ../tools/test_qqbot_send.mjs",
     "test:keyboard": "node ../tools/test_keyboard.js",
     "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js",
@@ -52,5 +52,6 @@
     "node": "18.20.x",
     "npm": ">=9"
   },
-  "packageManager": "npm@9.2.0"
+  "packageManager": "npm@9.2.0",
+  "icon": "res/ios_icon.png"
 }

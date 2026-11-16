@@ -1,3 +1,5 @@
+import { setTimeout, setInterval, clearTimeout, clearInterval } from './runtime-timers.js';
+import { isSugarApiUrl } from './bili-membership.js';
 import { appid } from './version.js';
 
 
@@ -79,12 +81,10 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CDN_CN2] = {
 };
 NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
   label: '重庆电信专线',
-  // 2026-11-07：183.66.27.21:10024 已下线（整机失联），ForAPI 迁到
-  // 新 43 机 43.240.127.120:65（原 43.248.133.189 同时退役），这里只改接口地址。
-  // chaty 同样直连新 43 机：不再经 chaty.loliyc.com→130 的 socat 转发，
-  // 笔端直连后 chaty 能看到真实公网 IP，也少一跳。
-  apiBaseUrl: 'http://43.240.127.120:65',
-  chatyWsUrl: 'ws://43.240.127.120:66/'
+  // 2026-11-16：43.240.127.120 整机失联，ForAPI 与 chaty 均切回本机。
+  // 笔端走域名入口，后续 IP 再变时只需改 DNS，无需重新发版。
+  apiBaseUrl: 'https://api.loliyc.com',
+  chatyWsUrl: 'ws://chaty.loliyc.com:66/'
 };
 
 export const NETWORK_ROUTE_OPTIONS = [
@@ -201,9 +201,9 @@ function applyNetworkRouteConfig(mode) {
   API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
   CHATS_API_URL = API_V1_BASE_URL;
   CHATS_ZIMAGE_URL = joinUrl(API_BASE_URL, '/zimage');
-  BILI_API_URL = API_BASE_URL;
-  FANQIE_API_URL = API_BASE_URL;
-  MUSIC_API_URL = API_BASE_URL;
+  BILI_API_URL = httpDegrade('https://api.loliyc.com');
+  FANQIE_API_URL = httpDegrade('https://api.loliyc.com');
+  MUSIC_API_URL = httpDegrade('https://api.loliyc.com');
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
   CHATY_API_URL = API_BASE_URL;
@@ -305,14 +305,14 @@ export function wrapSugarFetch(Fetch, onGateError) {
     fetch: function (url, options) {
       var u = String(url || '');
       var opts = options;
-      if (u.indexOf('://api.loliyc.com') > 0) {
+      if (isSugarApiUrl(u)) {
         var ck = getSugarCookie();
-        if (ck) {
+        {
           opts = {};
           if (options) { for (var k in options) { if (Object.prototype.hasOwnProperty.call(options, k)) opts[k] = options[k]; } }
           var h = {};
-          if (opts.headers) { for (var k2 in opts.headers) { if (Object.prototype.hasOwnProperty.call(opts.headers, k2)) h[k2] = opts.headers[k2]; } }
-          if (!h['X-Sugar-Cookie']) h['X-Sugar-Cookie'] = ck;
+          if (opts.headers) { for (var k2 in opts.headers) { if (Object.prototype.hasOwnProperty.call(opts.headers, k2) && k2.toLowerCase() !== 'x-sugar-cookie') h[k2] = opts.headers[k2]; } }
+          if (ck) h['X-Sugar-Cookie'] = ck;
           opts.headers = h;
         }
       }
@@ -321,9 +321,9 @@ export function wrapSugarFetch(Fetch, onGateError) {
         p.then(function (res) {
           try {
             var st = Number(res && res.status);
-            if (st !== 401 && st !== 403) return;
+            if (st !== 401 && st !== 403 && st !== 503) return;
             var data = JSON.parse(lmResText(res).trim());
-            if (data && (data.code === 40100 || data.code === 40101 || data.code === 40300 || data.code === 40301)) {
+            if (data && (data.code === 40100 || data.code === 40101 || data.code === 40300 || data.code === 40301 || data.code === 50301)) {
               for (var i = 0; i < handlers.length; i++) {
                 try { handlers[i](data); } catch (e) {}
               }
@@ -362,7 +362,7 @@ export function lmRequestWith(base, key, path, options) {
     if (useKey) headers['Authorization'] = 'Bearer ' + useKey;
     // 砂糖会员（2.0.90）：官方线固定带登录 cookie，api 网关按套餐分级放行
     var sugarCk = getSugarCookie();
-    if (sugarCk) headers['X-Sugar-Cookie'] = sugarCk;
+    if (sugarCk && isSugarApiUrl(url)) headers['X-Sugar-Cookie'] = sugarCk;
     var p = null;
     try {
       var req = { method: options.method || 'GET', timeout: options.timeout || 15, headers: headers };
@@ -692,6 +692,7 @@ export function pushDesktopNotification(ctx, msg) {
       route: msg.route || '',
       avatarUrl: msg.avatarUrl || '',
       count: msg.count || 1,
+      _aiChatId: msg._aiChatId || '',
       _mergeKey: mergeKey
     };
 
@@ -717,7 +718,7 @@ export function pushDesktopNotification(ctx, msg) {
         message: nextMsg,
         allMessages: JSON.parse(JSON.stringify(messages)) // 深度拷贝，防止 Vue 响应式丢失
       };
-      
+
       try {
         if (typeof $falcon.trigger === 'function') {
           $falcon.trigger('desktop_notification_pushed', payload);
@@ -771,7 +772,7 @@ export function clearDesktopNotifications(ctx, route) {
     }
 
     dbase.write('ob_desktop_messages', filtered);
-    
+
     if (typeof $falcon !== 'undefined') {
       var payload = { allMessages: filtered };
       try {
