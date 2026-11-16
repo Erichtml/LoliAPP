@@ -49,3 +49,18 @@ for w,h in [(936,280),(966,260)]:
     assert len(f)==w*h*4 and pixel(f,w-1,h-1,w)==(255,0,0,255)
     assert pixel(f,1,1,w)==(16,32,48,255)
 print('PASS full-scene 936x280 and 966x260 exact bounds')
+# Local backdrop copies must include the blur halo and refresh after the glass moves.
+for w,h in [(936,280),(966,260)]:
+    pattern=[rect(0,0,w,h,'#102030')]+[rect(x,0,5,h,'#c09060') for x in range(0,w,11)]
+    def glass(x,y,gw,gh,**extra):return dict(kind='glass',x=x,y=y,w=gw,h=gh,radius=0,color='#30303044',refraction=0,**extra)
+    reference,_=run([(-1,pattern+[glass(-8,-8,w+16,h+16)])],True,w,h)
+    regions=[(0,0,43,37),(w-51,h-39,51,39),(w//2,20,77,61)]
+    frames=[(-1,pattern+[glass(x-8,y-8,rw+16,rh+16,clip=[x,y,rw,rh])]) for x,y,rw,rh in regions]
+    actual,_=run(frames,True,w,h)
+    size=w*h*4
+    for i,(x,y,rw,rh) in enumerate(regions):
+        frame=actual[i*(size+4)+4:(i+1)*(size+4)]
+        for py in range(y,y+rh):
+            start=(py*w+x)*4;end=start+rw*4
+            assert frame[start:end]==reference[4+start:4+end], 'Local glass copy lost blur halo or retained stale pixels'
+print('PASS local glass copy halo, screen edges, clip and moving regions')

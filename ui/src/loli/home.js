@@ -32,7 +32,7 @@ export function phoneHome(s,v,all=false){
  statusBar(s,v);
  if(portrait){text(s,m.query?'搜索结果':'所有应用',20,54,w-80,30,22);text(s,m.query||m.date,20,92,w-40,24,12,muted);s.iconButton('search',w-56,50,'loliSearch');}
  else{s.iconButton('search',w-60,Math.max(0,Math.round((g.top-40)/2)),'loliSearch');}
- const apps=m.available(),allApps=m.available(''),dockIds=['qq','files','camera','gallery'];
+ const allApps=m.available(''),apps=m.query?allApps.filter(a=>a.name.toLowerCase().includes(m.query.toLowerCase())):allApps,dockIds=['qq','files','camera','gallery'];
  const dock=dockIds.map(id=>allApps.find(a=>a.id===id)).filter(Boolean);
  const entries=apps;
  const pages=Math.max(1,Math.ceil(entries.length/g.capacity));

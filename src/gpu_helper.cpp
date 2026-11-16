@@ -125,7 +125,10 @@ struct Renderer {
    const int x=std::max({0,int(o.clipX),int(std::floor(o.x))}),y=std::max({0,int(o.clipY),int(std::floor(o.y))}),right=std::min({width,int(o.clipX)+std::max(0,int(o.clipW)),int(std::ceil(o.x+o.w))}),bottom=std::min({height,int(o.clipY)+std::max(0,int(o.clipH)),int(std::ceil(o.y+o.h))});if(right<=x||bottom<=y)continue;
    glEnable(GL_SCISSOR_TEST);if(x!=lastX||height-bottom!=lastY||right-x!=lastW||bottom-y!=lastH){lastX=x;lastY=height-bottom;lastW=right-x;lastH=bottom-y;glScissor(lastX,lastY,lastW,lastH);}float mode=0;
    if(o.kind==lflgpu::Texture){auto it=assets.find(o.id);if(it==assets.end())throw std::runtime_error("GPU texture missing");if(boundTexture!=it->second.texture){glBindTexture(GL_TEXTURE_2D,it->second.texture);boundTexture=it->second.texture;}mode=1;}
-   else if(o.kind==lflgpu::Glass){glBindTexture(GL_TEXTURE_2D,backdrop);boundTexture=backdrop;glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width,height);mode=2;}
+   else if(o.kind==lflgpu::Glass){glBindTexture(GL_TEXTURE_2D,backdrop);boundTexture=backdrop;// Glass samples at most 8px refraction + 3px blur + linear filtering.
+    // Preserve framebuffer coordinates while copying only the visible sample region.
+    const int halo=12,left=std::max(0,x-halo),top=std::max(0,y-halo),r=std::min(width,right+halo),b=std::min(height,bottom+halo);
+    glCopyTexSubImage2D(GL_TEXTURE_2D,0,left,height-b,left,height-b,r-left,b-top);mode=2;}
    else if(o.kind!=lflgpu::Rect&&o.kind!=lflgpu::Hole)throw std::runtime_error("Unknown GPU operation");
    const bool blend=o.kind!=lflgpu::Hole;if(blending!=blend){blend?glEnable(GL_BLEND):glDisable(GL_BLEND);blending=blend;}
    glUniform4f(uniform("box"),o.x,o.y,o.w,o.h);glUniform4f(uniform("tint"),o.r,o.g,o.b,o.a);glUniform1f(uniform("radius"),std::max(0.f,std::min(o.radius,std::min(o.w,o.h)*.5f)));glUniform1f(uniform("opacity"),std::max(0.f,std::min(o.opacity,1.f)));glUniform1f(uniform("refraction"),std::max(0.f,std::min(o.refraction,8.f)));glUniform1f(uniform("mode"),mode);

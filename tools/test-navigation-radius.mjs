@@ -11,3 +11,13 @@ for(const [w,h] of [[936,280],[280,936],[1280,400]])for(const commit of [false,t
  motion.compose(new Scene(w,h),500);assert.equal(motion.active,false);
 }
 console.log('PASS proportional corner radius across drag, release, cancellation, orientation and cfg scales');
+
+// Settling builds its destination once without accumulating overlays or stale hits.
+let builds=0;
+const cached=new NavigationMotion();
+const build=()=>{builds++;const s=new Scene(936,280);s.rect(0,0,936,280,'#123456');s.hit(0,0,20,20,'base');return s;};
+cached.begin('home','task://navigation',936,280);cached.finish(true,0);
+for(let now=0;now<300;now+=16){const frame=cached.destination(build);cached.compose(frame,now);assert.equal(frame.commands.length,2);assert.equal(frame.hits.length,1);}
+assert.equal(builds,1);
+cached.reset();cached.destination(build);assert.equal(builds,2,'Interrupted navigation releases the destination cache');
+console.log('PASS settling reuses destination without overlay accumulation and resets on interruption');
