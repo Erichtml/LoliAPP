@@ -7,9 +7,9 @@ export function keyboardScene(k){
  const text=(value,x,y,w,h,size=14,color=ink,extra={})=>s.text(String(value??''),x,y,w,h,size,color,{align:'center',valign:'center',...extra});
  const hit=(x,y,w,h,key,value)=>s.hit(x,y,w,h,'portAction',{method:'canvasKeyboard',args:[key,value]});
  const key=(label,x,y,w,h,action,value,icon)=>{if(icon){const z=portrait?22:24;s.icon(icon,x+(w-z)/2,y+(h-z)/2,z,ink);}else text(label,x+2,y,w-4,h,Math.min(portrait?16:18,Math.max(10,(w-4)/Math.max(1,Array.from(label||'').length))));hit(x,y,w,h,action,value);};
- const left=portrait?8:328,width=portrait?264:600,top=portrait?588:92,rowH=portrait?70:38,step=portrait?78:44,cell=width/10;
- key('取消',12,8,60,30,'cancel');key('完成',portrait?208:244,8,60,30,'done');if(String(k.text||'').length>20)text(String(k.text.length),88,8,portrait?104:140,30,11,muted);
- const px=20,py=portrait?78:62,pw=portrait?240:280,ph=portrait?310:130;
+ const left=portrait?8:328,width=portrait?264:600,top=portrait?540:92,rowH=portrait?80:38,step=portrait?88:44,cell=width/10;
+ s.rect(portrait?208:244,8,60,30,dark?'#243d34':'#dceee3',6);key('取消',12,8,60,30,'cancel');key('完成',portrait?208:244,8,60,30,'done');if(String(k.text||'').length>20)text(String(k.text.length),88,8,portrait?104:140,30,11,muted);
+ const px=20,py=portrait?78:62,pw=portrait?240:280,ph=portrait?246:130;
  text(k.password?'密码（不记录学习和剪贴板）':k.placeholder||'编辑文本',px,portrait?48:38,pw,22,11,muted);
  const source=String(k.text||''),cursor=k.cursor==null?source.length:k.cursor;
  if(k._editorSource!==source||k._editorWidth!==pw||k._editorPassword!==k.password){k.editorRows=textRows(source,pw,17,k.password);k._editorSource=source;k._editorWidth=pw;k._editorPassword=k.password;k.followCursor=true;}
@@ -27,21 +27,23 @@ export function keyboardScene(k){
   }
   const endY=py+rows.length*26-k.textOffset;if(endY<py+ph)hit(px,Math.max(py,endY),pw,py+ph-Math.max(py,endY),'position',source.length);
  });
- const toolY=portrait?398:200,toolWidth=portrait?248:292,toolLeft=portrait?16:12;
- const tools=[['|‹','start'],['←','left'],['→','right'],['›|','end'],[dark?'亮':'暗','theme'],['编','panel','edit'],['贴','panel','clip'],['扫','panel','scan'],['↑','up'],['↓','down']];
- tools.forEach(([label,action,arg],i)=>{const w=toolWidth/5;key(label,toolLeft+i%5*w,toolY+Math.floor(i/5)*34,w-1,30,action,arg);});
- const tabs=[['en','英'],['cn','中'],['9','九'],['num','数'],['sym','符'],['edit','编'],['clip','贴'],['scan','扫']];
- const tabY=portrait?484:0;tabs.forEach(([id,label],i)=>{const w=width/8,x=left+i*w,on=(k.panel||k.layout)===id;text(label,x,tabY,w,24,13,on?ink:muted);if(on)s.rect(x+w*.3,tabY+23,w*.4,1,ink);hit(x,tabY,w,24,['edit','clip','scan'].includes(id)?'panel':'layout',id);});
- const composeY=portrait?514:28;
+ if(maxOffset>0){const track=ph,thumb=Math.max(22,ph*ph/(rows.length*26));s.rect(px+pw+5,py,2,track,dark?'#ffffff12':'#00000012',1);s.rect(px+pw+5,py+(track-thumb)*k.textOffset/maxOffset,2,thumb,muted,1);}
+ const toolY=portrait?338:202,toolWidth=portrait?248:292,toolLeft=portrait?16:12;
+ [['←','left'],['→','right'],['编辑','edit'],['剪贴板','clip'],['扫描','scan']].forEach(([label,a],i)=>{const w=toolWidth/5,on=k.panel===a;key(label,toolLeft+i*w,toolY,w-1,34,['edit','clip','scan'].includes(a)?'panel':a,['edit','clip','scan'].includes(a)?a:undefined);if(on)s.rect(toolLeft+i*w+w*.3,toolY+33,w*.4,1,ink);});
+ if(!portrait)s.rect(314,16,1,248,dark?'#ffffff16':'#00000012');
+ const tabs=[['en','英文'],['cn','拼音'],['9','九键'],['num','数字'],['sym','符号']];
+ const tabY=portrait?406:0;tabs.forEach(([id,label],i)=>{const w=width/5,x=left+i*w,on=k.layout===id;text(label,x,tabY,w,30,12,on?ink:muted);if(on)s.rect(x+w*.3,tabY+29,w*.4,1,ink);hit(x,tabY,w-1,30,'layout',id);});
+ const composeY=portrait?446:26;
  text(k.preview||k.composition||k.error||({cn:'中文全拼',en:'English',num:'数字',sym:k.symEnglish?'英文符号':'中文符号','9':'九键拼音'}[k.layout]),left+6,composeY,width-12,22,k.error?11:13,k.error?'#bf7777':muted);
  if(k.failed&&(k.layout==='cn'||k.layout==='9'))hit(left,composeY,width,22,'retry');
- const candidateY=composeY+28,capacity=portrait?4:8,items=k.candidates?.length?k.candidates:k.predictions||[],off=k.candidateOffset||0,visible=items.slice(off,off+capacity),nav=28,cw=(width-nav*2)/Math.max(1,visible.length);
- key('‹',left,candidateY,nav,28,'prevCandidates');visible.forEach((c,i)=>key(c.word,left+nav+i*cw,candidateY,cw,28,'candidate',c));key('›',left+width-nav,candidateY,nav,28,'nextCandidates');
+ const candidateY=composeY+(portrait?30:22),capacity=portrait?4:8,items=k.candidates?.length?k.candidates:k.predictions||[],off=k.candidateOffset||0,visible=items.slice(off,off+capacity),nav=32,cw=(width-nav*2)/Math.max(1,visible.length);
+ key('‹',left,candidateY,nav,36,'prevCandidates');visible.forEach((c,i)=>key(c.word,left+nav+i*cw,candidateY,cw-1,36,'candidate',c));key('›',left+width-nav,candidateY,nav,36,'nextCandidates');
  if(k.panel){
-  const panelTop=top,panelHeight=portrait?338:180;
+  const panelTop=top,panelHeight=portrait?370:180;
   if(k.panel==='edit'){
-   const actions=[['复制','copy'],['粘贴','paste'],['剪切','cut'],[k.selecting?'结束选择':'选择','select'],['全选','selectAll'],['清空文字','clearText'],['文首','start'],['上移','up'],['文末','end'],['左移','left'],['下移','down'],['右移','right'],['删除','backspace'],['换行','enter'],['清拼音','clear'],['清除学习','clearLearning'],['系统键盘','system'],[k.filterRepeated?'重复过滤·开':'重复过滤·关','filter'],[dark?'浅色主题':'深色主题','theme']];
-   const cols=portrait?3:7,w=width/cols,h=portrait?44:54;actions.forEach(([label,a],i)=>key(label,left+i%cols*w,panelTop+Math.floor(i/cols)*h,w,h-4,a));
+   const groups=[['编辑',[['复制','copy'],['粘贴','paste'],['剪切','cut'],[k.selecting?'结束选择':'选择','select'],['全选','selectAll'],['删除','backspace']]],['光标',[['文首','start'],['上移','up'],['文末','end'],['左移','left'],['下移','down'],['右移','right']]],['更多',[['换行','enter'],['清拼音','clear'],['系统键盘','system'],[dark?'浅色主题':'深色主题','theme'],[k.filterRepeated?'过滤·开':'过滤·关','filter'],['清空文字','clearText'],['清除学习','clearLearning']]]];
+   if(portrait){let y=panelTop;for(const [title,actions] of groups){text(title,left+6,y,width-12,22,11,muted,{align:'left'});y+=24;actions.forEach(([label,a],i)=>{const w=width/3;if(a==='clearText'||a==='clearLearning')text(label,left+i%3*w,y+Math.floor(i/3)*30,w,28,12,'#bf7777');else text(label,left+i%3*w,y+Math.floor(i/3)*30,w,28,13);hit(left+i%3*w,y+Math.floor(i/3)*30,w-1,28,a);});y+=Math.ceil(actions.length/3)*30+12;}}
+   else groups.forEach(([title,actions],g)=>{const x=left+g*width/3,w=width/3;text(title,x+8,panelTop,w-16,20,11,muted,{align:'left'});actions.forEach(([label,a],i)=>{const cw=w/3,y=panelTop+26+Math.floor(i/3)*40;text(label,x+i%3*cw,y,cw,36,11,a==='clearText'||a==='clearLearning'?'#bf7777':ink);hit(x+i%3*cw,y,cw-1,36,a);});});
   }else if(k.panel==='clip'){
    key('清空历史',left,panelTop,width,32,'clipClear');const body=panelHeight-38,offset=Math.max(0,Math.min(k.panelOffset||0,Math.max(0,(k.history||[]).length*54-body)));k.panelOffset=offset;k.panelMax=Math.max(0,(k.history||[]).length*54-body);
    s.withClip([left,panelTop+38,width,body],()=>{const first=Math.floor(offset/54);(k.history||[]).slice(first,first+Math.ceil(body/54)+1).forEach((v,j)=>{const i=first+j,y=panelTop+38+i*54-offset;text(v,left+4,y,width-44,48,13,ink,{align:'left',wrap:true});hit(left,y,width-40,50,'paste',v);key('×',left+width-36,y,36,48,'clipDelete',i);});});
@@ -54,10 +56,10 @@ export function keyboardScene(k){
  const letters=['qwertyuiop','asdfghjkl','zxcvbnm'];
  if(k.layout==='9'){
   const entries=[['，','insert','，'],['2 ABC','insert','2'],['3 DEF','insert','3'],['删除','backspace'],['。','insert','。'],['4 GHI','insert','4'],['5 JKL','insert','5'],['6 MNO','insert','6'],['重输','clear'],['7 PQRS','insert','7'],['8 TUV','insert','8'],['9 WXYZ','insert','9']];
-  entries.forEach(([label,a,v],i)=>key(label,left+i%4*width/4,top+Math.floor(i/4)*step,width/4,rowH,a,v));
+  entries.forEach(([label,a,v],i)=>{const x=left+i%4*width/4,y=top+Math.floor(i/4)*step,w=width/4;if(/^[2-9]/.test(label)){text(label[0],x,y,w,rowH*.62,portrait?28:23);text(label.slice(2),x,y+rowH*.62,w,rowH*.35,11,muted);hit(x,y,w-1,rowH,a,v);}else key(label,x,y,w-1,rowH,a,v);});
  }else if(k.layout==='num'||k.layout==='sym'){
   const num=['123+-','456*/','789=%','∞0.⌫↵'],cn=['，。？！…','：、；“”','（）《》@','—·【】_'],en=[',.?!^',':;"\'`','()<>@','_-=[]'];const lines=k.layout==='num'?num:k.symPage?['~\"￥€£','$&+*/','\\|{}[',']<>^`']:k.symEnglish?en:cn;
-  lines.forEach((line,r)=>Array.from(line).forEach((ch,i)=>key(ch,left+i*width/5,top+r*(portrait?57:32),width/5,portrait?53:30,ch==='⌫'?'backspace':ch==='↵'?'enter':'insert',ch)));
+  lines.forEach((line,r)=>Array.from(line).forEach((ch,i)=>key(ch,left+i*width/5,top+r*(portrait?64:32),width/5,portrait?60:30,ch==='⌫'?'backspace':ch==='↵'?'enter':'insert',ch)));
  }else{
   const hints=['1234567890','~!@#%“”*?','()-_:;/'];
   letters.forEach((line,r)=>{const chars=Array.from(line),offset=(10-chars.length)/2;chars.forEach((ch,i)=>{const x=left+(offset+i)*cell,y=top+r*step,label=k.layout==='en'?(k.upper?ch.toUpperCase():ch):ch;text(Array.from(hints[r])[i]||'',x,y,cell,12,9,muted);text(label,x,y+13,cell,rowH-13,portrait?23:27);hit(x+1,y,cell-2,rowH,'insert',k.upper&&k.layout==='en'?ch.toUpperCase():ch);});});
@@ -67,7 +69,7 @@ export function keyboardScene(k){
  // Four symbol rows fit above the same stable bottom bar.
  let controls=k.layout==='sym'?[[k.symEnglish?'中文符号':'英文符号',2,'symMode'],['换页',2,'symNext'],['',1,'backspace',null,'keyboard-delete'],['',3,'space',null,'keyboard-space'],['返回',2,'symbols']]:k.chinese?[['符',1,'symbols'],['，',1,'insert','，'],['',3,'space',null,'keyboard-space'],["'",1,'insert',"'"],['中/英',2,'language'],['',2,'enter',null,'keyboard-return']]:[['符',1,'symbols'],[',',1,'insert',','],['',4,'space',null,'keyboard-space'],['中/英',2,'language'],['',2,'enter',null,'keyboard-return']];
  // Number and symbol panels use 4 rows rather than QWERTY's 3.
- const bottomY=k.layout==='num'||k.layout==='sym'?(portrait?top+236:top+132):bottom;
+ const bottomY=k.layout==='num'||k.layout==='sym'?(portrait?top+270:top+132):bottom;
  let col=0;for(const [label,span,a,v,icon] of controls){key(label,left+col*cell,bottomY,span*cell,bottomH,a,v,icon);col+=span;}
  return s;
 }
