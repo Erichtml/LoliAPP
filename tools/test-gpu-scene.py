@@ -64,3 +64,11 @@ for w,h in [(936,280),(966,260)]:
             start=(py*w+x)*4;end=start+rw*4
             assert frame[start:end]==reference[4+start:4+end], 'Local glass copy lost blur halo or retained stale pixels'
 print('PASS local glass copy halo, screen edges, clip and moving regions')
+
+# More than the previous 64 SVG entries: repeatedly revisit the visible icon set.
+icons=[dict(kind='svg',x=(i%16)*50,y=(i//16)*45,w=24,h=24,data='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#%06x"/></svg>' % (0x202020+i*1297)) for i in range(80)]
+frame=[rect(0,0,936,280,'#102030')]+icons
+out,_=run([(-1,frame)]*12)
+stride=4+936*280*4
+assert all(out[i*stride:(i+1)*stride]==out[:stride] for i in range(12)), 'SVG cache churn changed repeated frames'
+print('PASS 80 SVG cache entries across repeated frames')

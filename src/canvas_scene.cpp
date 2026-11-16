@@ -54,7 +54,7 @@ void drawRoundedTexture(SDL_Renderer*renderer,SDL_Texture*texture,const SDL_FRec
 struct CanvasScene::State{
  std::string assetRoot;SDL_Renderer* painter;Rounded rounded;FT_Library ft{};FT_Face latin{},cjk{},unified{};std::vector<FT_Fixed> coordinates;FT_UInt weightAxis=0;FT_Fixed minWeight=400*65536,maxWeight=500*65536;int currentWeight=-1;J commands;bool enabled=false;
  GpuCompositor gpu;
- std::map<uint64_t,Glyph> glyphs;std::map<std::string,Image> texts;size_t textBytes=0;std::map<std::string,Image> images;std::map<std::string,SDL_Texture*> vectors;size_t imageBytes=0;uint64_t clock=0;
+ std::map<uint64_t,Glyph> glyphs;std::map<std::string,Image> texts;size_t textBytes=0;std::map<std::string,Image> images;std::map<std::string,Image> vectors;size_t vectorBytes=0;size_t imageBytes=0;uint64_t clock=0;
  State(SDL_Renderer*p,const std::string&a,Rounded r):assetRoot(a+"/"),painter(p),rounded(std::move(r)){
   if(FT_Init_FreeType(&ft)||FT_New_Face(ft,(a+"/DejaVuSans.ttf").c_str(),0,&latin)||FT_New_Face(ft,(a+"/CJK.ttf").c_str(),0,&cjk))throw std::runtime_error("Cannot load UI fonts");
   const std::string cachedFont="/userdisk/loli-frame-lab/fonts/NotoSansSC-UI-a3041811.ttf";
@@ -68,7 +68,7 @@ struct CanvasScene::State{
    }
   }
  }
- ~State(){for(auto&[k,v]:texts)gpu.destroyTexture(v.texture);for(auto&[k,t]:vectors)gpu.destroyTexture(t);for(auto&[k,v]:images)gpu.destroyTexture(v.texture);if(unified)FT_Done_Face(unified);if(cjk)FT_Done_Face(cjk);if(latin)FT_Done_Face(latin);if(ft)FT_Done_FreeType(ft);}
+ ~State(){for(auto&[k,v]:texts)gpu.destroyTexture(v.texture);for(auto&[k,t]:vectors)gpu.destroyTexture(t.texture);for(auto&[k,v]:images)gpu.destroyTexture(v.texture);if(unified)FT_Done_Face(unified);if(cjk)FT_Done_Face(cjk);if(latin)FT_Done_Face(latin);if(ft)FT_Done_FreeType(ft);}
  const Glyph&glyph(uint32_t cp,int size,int weight=400,bool modern=true){uint64_t key=(modern?(uint64_t(1)<<63):0)|(uint64_t(weight)<<48)|(uint64_t(size)<<32)|cp;auto it=glyphs.find(key);if(it!=glyphs.end())return it->second;
   if(glyphs.size()>4096)glyphs.clear();FT_Face face=modern&&unified&&FT_Get_Char_Index(unified,cp)?unified:(FT_Get_Char_Index(latin,cp)?latin:cjk);
   if(face==unified&&!coordinates.empty()&&currentWeight!=weight){coordinates[weightAxis]=std::clamp(FT_Fixed(weight*65536),minWeight,maxWeight);FT_Set_Var_Design_Coordinates(face,FT_UInt(coordinates.size()),coordinates.data());currentWeight=weight;}
@@ -197,10 +197,15 @@ struct CanvasScene::State{
   auto data=j.getString("data");if(data.size()>16384)return;
   int w=std::clamp(int(box.w),1,256),h=std::clamp(int(box.h),1,256);
   auto key=std::to_string(w)+":"+std::to_string(h)+":"+data;auto it=vectors.find(key);SDL_Texture*t=nullptr;
-  if(it!=vectors.end())t=it->second;else{
+  if(it!=vectors.end()){it->second.used=++clock;t=it->second.texture;}else{
    auto doc=lunasvg::Document::loadFromData(data);if(!doc)return;auto bitmap=doc->renderToBitmap(w,h);bitmap.convertToRGBA();
    auto*s=SDL_CreateRGBSurfaceWithFormatFrom(bitmap.data(),w,h,32,bitmap.stride(),SDL_PIXELFORMAT_RGBA32);if(!s)return;t=gpu.createTexture(painter,s);SDL_FreeSurface(s);if(!t)return;SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);
-   if(vectors.size()>=64){gpu.destroyTexture(vectors.begin()->second);vectors.erase(vectors.begin());}vectors[key]=t;
+   const size_t bytes=size_t(w)*h*4;
+   while(!vectors.empty()&&(vectors.size()>=128||vectorBytes+bytes>8*1024*1024)){
+    auto oldest=std::min_element(vectors.begin(),vectors.end(),[](auto&a,auto&b){return a.second.used<b.second.used;});
+    vectorBytes-=oldest->second.bytes;gpu.destroyTexture(oldest->second.texture);vectors.erase(oldest);
+   }
+   vectorBytes+=bytes;vectors.emplace(key,Image{t,w,h,bytes,++clock});
   }SDL_SetTextureAlphaMod(t,Uint8(255*std::clamp(j.getNumber("opacity",1),0.0,1.0)));copyF(t,nullptr,&box);
  }
  void draw(){const bool accelerated=gpu.begin(painter);drawCommands();if(accelerated&&!gpu.finish(painter))drawCommands();SDL_RenderPresent(painter);}
