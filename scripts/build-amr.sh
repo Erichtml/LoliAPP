@@ -19,6 +19,7 @@ if [[ ! -f "$project_dir/ui/libs/libjsapi_bridge.so" ]]; then
   exit 1
 fi
 "$project_dir/scripts/build-pen.sh"
+"$project_dir/scripts/build-native-video.sh"
 mkdir -p "$project_dir/ui/libs" "$project_dir/ui/assets/runtime/assets" "$project_dir/out"
 "$FALCON_CXX" -std=c++17 -fPIC -shared -O2 -fvisibility=hidden \
   -I"$FALCON_SDK_ROOT/include" "$project_dir/amr-native/framelab.cpp" -ldl \

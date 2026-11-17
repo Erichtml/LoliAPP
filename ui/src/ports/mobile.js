@@ -18,7 +18,7 @@ function bili(s,v,p){
  // Match the app's clean loading screen only while real first-load work is pending.
  if((p._labOpening||p.isLoading&&!p._labSeenContent)&&!p._labError&&!(p.videos||[]).length){icon(s,'chevron',0,2,'mobileHome');t(s,'正在加载视频',20,Math.max(52,s.h/2-24),s.w-40,40,15,muted,{align:'center'});s.image('asset://mobile/bili-wordmark.png',s.w/2-32,s.h-82,64,30);return;}if((p.videos||[]).length)p._labSeenContent=true;
  icon(s,'chevron',0,2,'mobileHome');pic(s,v,p.avatar||p.face,42,9,28,28,14);hit(s,40,2,36,40,'tab','mine','goNav','mine');
- s.rect(80,8,s.w-166,30,'#242427',16);s.icon('search',90,16,14,'#999ca3');t(s,p.keyword||'搜索你感兴趣的视频',110,9,s.w-200,28,11,muted);hit(s,80,4,s.w-166,40,'search');icon(s,'history',s.w-82,2,'tab','history','goHistory');icon(s,'more',s.w-42,2,'tab','fav','goFav');
+ s.rect(80,8,s.w-166,30,'#242427',16);s.icon('search',90,16,14,'#999ca3');t(s,p.keyword||'搜索你感兴趣的视频',110,9,s.w-200,28,11,muted);hit(s,80,4,s.w-166,40,'search');icon(s,'history',s.w-82,2,'tab','history','goHistory');icon(s,'play',s.w-42,2,'biliFeedOpen');
  const selected=p.tab||'rcmd';tabs(s,[['rcmd','推荐','tab','rcmd','goRcmd'],['hot','热门','tab','hot','goHot'],['feed','动态','tab','feed','goFeed'],['history','历史','tab','history','goHistory'],['fav_folders','收藏','tab','fav','goFav']],selected,48,pink);
  if(selected==='mine'&&wide){
   pic(s,v,p.avatar||p.face,20,64,60,60,30);t(s,p.isLoggedIn?p.username||'哔哩哔哩用户':'点击登录',96,66,240,32,20);t(s,'哔哩哔哩 (゜-゜)つロ 干杯~',20,136,290,28,13,muted);

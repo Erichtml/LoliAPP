@@ -1,3 +1,4 @@
+import {BiliFeed} from './bili-feed';
 import {readCwsProfiles} from './cws-profiles';
 import {initCws,cwsAction} from './cws-actions';
 import {NativePlayer} from './native-player';
@@ -24,10 +25,10 @@ export const PORTS=['assis','rccws','bilibili','chaty','music','novel','shop','t
 const OPTIONS={assis:AI,rccws:CC,bilibili:Bili,chaty:Chaty,music:Music,novel:Novel,shop:Shop,timetable:Timetable};
 const TIERS={bilibili:'lite',music:'plus',novel:'pro'};
 export class AppPages {
- constructor(host,bridge){this.host=host;this.bridge=bridge;this.cwsProfiles=readCwsProfiles(bridge);registerLocalKeyboard((text,options)=>this.openKeyboard(text,options));this.nativePlayer=new NativePlayer(bridge&&bridge.Video,()=>host.invalidateCanvas());this.pages={};this.active='';this.dead=false;this.pollAt=0;globalThis.__frameLabAppsBridge=bridge;registerChunkBridge(bridge);setSugarCookieProvider(()=>host._loli.session&&host._loli.session.cookie||'');}
+ constructor(host,bridge){this.host=host;this.bridge=bridge;this.cwsProfiles=readCwsProfiles(bridge);registerLocalKeyboard((text,options)=>this.openKeyboard(text,options));this.nativePlayer=new NativePlayer(host._portraitVideo?(typeof host._portraitVideo==='function'?new host._portraitVideo():host._portraitVideo):bridge&&bridge.Video,()=>host.invalidateCanvas());this.pages={};this.active='';this.dead=false;this.pollAt=0;globalThis.__frameLabAppsBridge=bridge;registerChunkBridge(bridge);setSugarCookieProvider(()=>host._loli.session&&host._loli.session.cookie||'');}
  openKeyboard(text,options={}){if(this.keyboard)this.keyboard.finish(null);return new Promise(resolve=>{const previous=this.host._workspace==='player'?(this.nativePlayer.returnWorkspace||'port'):this.host._workspace;this.nativePlayer.close();this.keyboard=new CanvasKeyboard(this.bridge,text,value=>{this.keyboard=null;this.host._workspace=previous;this.host.invalidateCanvas();resolve(value);},()=>this.host.invalidateCanvas(),options);this.keyboard.portrait=!!(this.host._loli&&this.host._loli.orientation==='portrait');if(options&&['number','numeric','tel'].includes(options.inputMode))this.keyboard.layout='num';this.host._workspace='keyboard';this.host.invalidateCanvas();});}
  openVideo(url,title){if(this.dead||this.host._hidden)return;if(this.keyboard)this.keyboard.finish(null);if(this.host._workspace!=='player')this.nativePlayer.returnWorkspace=this.host._workspace;this.host._workspace='player';this.nativePlayer.open(url,title,this.host.canvasWidth,this.host.canvasHeight);this.host.invalidateCanvas();}
- closeVideo(){this.nativePlayer.close();if(this.host._workspace==='player')this.host._workspace=this.nativePlayer.returnWorkspace||'port';this.host.invalidateCanvas();}
+ closeVideo(){if(this.biliFeed){this.biliFeed.close();this.biliFeed=null;}this.nativePlayer.close();if(this.host._workspace==='player')this.host._workspace=this.nativePlayer.returnWorkspace||'port';this.host.invalidateCanvas();}
  allowed(id){return !TIERS[id]||!!(this.host._loli.member&&memberAllows(this.host._loli.member.snapshot(),TIERS[id]));}
  get(id=this.active){return this.pages[id];}
  async open(id){
@@ -88,13 +89,13 @@ export class AppPages {
   if(this.active==='chaty'){p._chatyPageDestroyed=false;p.initChatyBackground(this.bridge);p.setupFixedConnection();}
   if(this.active==='bilibili'&&p.qrKey&&p.tab==='mine')p.startPolling();
  }
- tick(now){this.nativePlayer.tick(now);if(this.keyboard)this.keyboard.tick();const p=this.get();if(!p||!p._pageAlive||now<this.pollAt)return;this.pollAt=now+1500;
+ tick(now){if(this.biliFeed)this.biliFeed.tick(now);this.nativePlayer.tick(now);if(this.keyboard)this.keyboard.tick();const p=this.get();if(!p||!p._pageAlive||now<this.pollAt)return;this.pollAt=now+1500;
   if(this.active==='assis'&&p._labPoll&&p.bridge&&p.aiAssisRev!==aiAssisGetRev())p.pullAiAssisState();
   if(this.active==='music')p.syncDesktopState();if(this.active==='novel'&&p._mediaControl)p.syncAudioStateFromDesktop();if(this.active==='timetable')p.refreshClock();
  }
  close(id){const p=this.pages[id];if(!p)return;if(this.active===id){this.pause();this.active='';}if(p._imageReader)p._imageReader.pause();if(id==='assis')p.stopStream();if(id==='assis')aiAssisStopAll();if(p.$destroy)p.$destroy();delete this.pages[id];}
  destroy(){this.dead=true;for(const id of Object.keys(this.pages))this.close(id);}
- async action(payload,long=false){if(!payload||!payload.method)return;if(payload.method==='mobileHome'){await this.host.dispatchLoli('loliPage','desktop');return;}if(payload.method==='retryBoot'){const id=this.active;this.close(id);await this.open(id);this.host.invalidateCanvas();return;}if(payload.method==='nativeVideo'){if(payload.args[0]==='close')this.closeVideo();else this.nativePlayer.action(...payload.args);return;}if(payload.method==='canvasKeyboard'){const [key,value]=payload.args||[];if(this.keyboard){if(key==='candidate')this.keyboard.select(value);else this.keyboard.key(key==='insert'?value:key);}this.host.invalidateCanvas();return;}const p=this.get();if(!p||!this.allowed(this.active)){this.host.toast('会员权益尚未确认');return;}const {method,args=[]}=payload;
+ async action(payload,long=false){if(payload&&payload.method&&payload.method.startsWith('biliFeed')){const f=this.biliFeed;if(payload.method==='biliFeedOpen'){const p=this.get();if(this.active!=='bilibili'||!this.allowed('bilibili')){this.host.toast('会员状态待确认');return;}if(f)f.close();if(p.stopBiliBackgroundAudio)p.stopBiliBackgroundAudio();this.nativePlayer.returnWorkspace='port';this.host._workspace='player';this.biliFeed=new BiliFeed(this,p);this.biliFeed.start(payload.args?.[0]||p.currentVideo||p.videos?.[0]);}else if(f){if(payload.method==='biliFeedClose')this.closeVideo();else if(payload.method==='biliFeedRetry')f.load();else if(payload.method==='biliFeedNext')f.move(payload.args?.[0]||1);else if(payload.method==='biliFeedToggle')this.nativePlayer.action('toggle');else if(payload.method==='biliFeedSeek')this.nativePlayer.action('seek',payload.args?.[0]);}this.host.invalidateCanvas();return;}if(!payload||!payload.method)return;if(payload.method==='mobileHome'){await this.host.dispatchLoli('loliPage','desktop');return;}if(payload.method==='retryBoot'){const id=this.active;this.close(id);await this.open(id);this.host.invalidateCanvas();return;}if(payload.method==='nativeVideo'){if(payload.args[0]==='close')this.closeVideo();else this.nativePlayer.action(...payload.args);return;}if(payload.method==='canvasKeyboard'){const [key,value]=payload.args||[];if(this.keyboard){if(key==='candidate')this.keyboard.select(value);else this.keyboard.key(key==='insert'?value:key);}this.host.invalidateCanvas();return;}const p=this.get();if(!p||!this.allowed(this.active)){this.host.toast('会员权益尚未确认');return;}const {method,args=[]}=payload;
   p._labError='';
   try{
    if(this.active==='rccws'&&await cwsAction(this,p,method,args,long)){}
@@ -150,7 +151,7 @@ export class AppPages {
    else if(method==='biliDetailTab'){p._labPanel=args[0]==='comments'?'comments':'video';p._labOffset=0;if(p._labPanel==='comments'&&typeof p.prepareComments==='function'&&!p.commentsOid)p.prepareComments(p.currentVideo);}
    else if(method==='biliCommentSort'){if(typeof p.switchCommentsMode==='function')p.switchCommentsMode(p.commentsMode===2?3:2);p._labOffset=0;}
    else if(method==='biliOpen'){p.currentVideo=args[0];p._labPanel='video';p._labOffset=0;if(typeof p.prepareComments==='function')p.prepareComments(p.currentVideo);p.loadVideoOwner(args[0]);}
-   else if(method==='biliPlay'){p.showModal=true;p.playBiliVideo(p.currentVideo);}
+   else if(method==='biliPlay'){if(this.host._loli.orientation==='portrait')await this.action({method:'biliFeedOpen',args:[p.currentVideo]});else{p.showModal=true;p.playBiliVideo(p.currentVideo);}}
    else if(typeof p[method]==='function'){await p[method](...args);p._labOffset=0;}
   }catch(e){p._labError=String(e.message||e);this.host.toast(p._labError);}
   if(this.active==='assis'||this.active==='rccws')p._featureRevision=(p._featureRevision||0)+1;

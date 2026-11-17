@@ -5,15 +5,16 @@ const time=ms=>{const s=Math.floor(Math.max(0,ms)/1000);return Math.floor(s/60)+
 // Video owns decoding and the hardware surface; this module owns all UI and lifecycle.
 export class NativePlayer {
  constructor(video,changed){this.video=video;this.changed=changed;this.active=false;}
- open(url,title,width,height){
+ open(url,title,width,height,portrait=false){
   if(!valid(url))throw new Error('视频地址无效');
-  this.close();this.active=true;this.url=url;this.title=title||'视频';this.position=0;this.duration=0;this.paused=false;this.error='';this.loading=true;this.started=Date.now();this.pollAt=0;
+  this.close();this.portrait=portrait;this.active=true;this.url=url;this.title=title||'视频';this.position=0;this.duration=0;this.paused=false;this.error='';this.loading=true;this.started=Date.now();this.pollAt=0;
   try{if(!this.video||typeof this.video.play!=='function')throw new Error('设备未提供原生视频接口');
    // Host cfg dimensions only. Reserve header and transport areas in landscape coordinates.
    this.width=width;this.height=height;
-   const rect=videoViewport(width,height);
+   const scale=Math.min(height/280,width/936),left=Math.round((height-280*scale)/2),top=Math.round((width-936*scale)/2+64*scale),right=Math.round((height-280*scale)/2+280*scale),bottom=Math.round((width-936*scale)/2+744*scale);
+   const rect=portrait?{x:height-right,y:width-bottom,w:right-left,h:bottom-top}:videoViewport(width,height);
    let path=url;if(/^https?:\/\//i.test(url)&&!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(url)&&typeof this.video.getProxyUrl==='function'){const bili=/\.(bilivideo\.com|bilivideo\.cn|bilibili\.com)([:/])/i.test(url);path=bili?this.video.getProxyUrl(url,'https://www.bilibili.com','Mozilla/5.0','https://www.bilibili.com'):this.video.getProxyUrl(url);if(!path)throw new Error('视频代理初始化失败');}
-   const ok=this.video.play(path,rect.x,rect.y,rect.w,rect.h,true);
+   const ok=this.video.play(path,rect.x,rect.y,rect.w,rect.h,true,portrait?180:270);
    if(ok===false)throw new Error('视频启动失败');
   }catch(e){this.fail(e.message||String(e));}this.changed();
  }
@@ -28,7 +29,7 @@ export class NativePlayer {
   }catch(e){this.fail(e.message||String(e));}this.changed();
  }
  action(method,value){if(!this.active)return;
-  try{if(method==='close')this.close();else if(method==='retry')this.open(this.url,this.title,this.width,this.height);
+  try{if(method==='close')this.close();else if(method==='retry')this.open(this.url,this.title,this.width,this.height,this.portrait);
    else if(!this.error&&method==='toggle'){if(this.paused){this.video.resume();this.started=Date.now();}else this.video.pause();this.paused=!this.paused;}
    else if(!this.error&&method==='seek'&&this.duration>0){this.video.seek(Math.round(this.duration*Math.max(0,Math.min(1,value))));}
   }catch(e){this.fail(e.message||String(e));}this.changed();

@@ -8,6 +8,7 @@
 import {Scene} from '../framework/scene';
 import globalModule from 'global';
 import * as featureCores from 'labcores';
+import {Video as portraitVideo} from 'labvideo';
 import {createScans} from '../ports/original/res/scans';
 import {PersistentFont} from '../framework/persistent-font';
 import {NavigationMotion} from '../framework/navigation-motion';
@@ -86,7 +87,7 @@ export default {
     if(bridgeModule){try{bridgeModule.KeyboardServices={createScans,global:new globalModule.Global()};}catch(e){bridgeModule.KeyboardServices={createScans};}}
     this._alive=true;this._hidden=false;this._listOffset=0;this._messageOffset=0;
     this._panel='';this._draft='';this._scene=null;this._lastScene='';this._imageJobs={};this._imageQueue=[];this._bootError='';this._inputEpoch=0;
-    this._featureCores=featureCores;this._systemSettings=new SystemSettings(bridgeModule&&bridgeModule.Shell,()=>this.invalidateCanvas());this._tasks=new RecentTasks();this._overview=false;this._workspace='loli';this._loli=new LoliModel(bridgeModule,hostRequest,()=>this.invalidateCanvas());this._appPages=new AppPages(this,bridgeModule);this._motion=new SceneMotion();this._qqBridge=bridgeModule;this._sceneDirty=true;this._msgRevision=0;this._frameStats={frames:0,buildMs:0,renderMs:0,putMs:0};
+    this._featureCores=featureCores;this._portraitVideo=portraitVideo;this._systemSettings=new SystemSettings(bridgeModule&&bridgeModule.Shell,()=>this.invalidateCanvas());this._tasks=new RecentTasks();this._overview=false;this._workspace='loli';this._loli=new LoliModel(bridgeModule,hostRequest,()=>this.invalidateCanvas());this._appPages=new AppPages(this,bridgeModule);this._motion=new SceneMotion();this._qqBridge=bridgeModule;this._sceneDirty=true;this._msgRevision=0;this._frameStats={frames:0,buildMs:0,renderMs:0,putMs:0};
     this._tasksEvent=()=>{if(this._hidden)this._tasksPending=true;else this.openTasks();};try{$falcon.on('framelab_tasks',this._tasksEvent);}catch(e){}
     lifecycle.hide=()=>this.suspendCanvas();lifecycle.show=()=>this.resumeCanvas();
     this._fontCache=new PersistentFont(bridgeModule&&bridgeModule.Fetch,bridgeModule&&bridgeModule.Shell,()=>{if(!this._alive||this._hidden||!this._canvasReady)return;Frame.stop();this._canvasReady=false;this._lastScene='';this._defer(()=>this.setupCanvas(),100);});this._fontCache.start();this._loli.updater.resume();
@@ -392,6 +393,7 @@ export default {
       if(t.pull){if(!t.held&&p.y-t.y>34&&p.y-t.y>Math.abs(p.x-t.x)*1.3){t.held=true;this.openControl();}return;}
       if(t.edge){const portrait=!!(this._scene&&this._scene.portrait),distance=t.y-p.y;if(!t.desktopEdge&&!t.navStarted&&this.homeGesture(t,p)){t.navStarted=true;this.beginNavigationMotion('home');}if(t.navStarted&&this._navigationMotion&&!t.held)this._navigationMotion.follow(Math.max(0,distance),p.x-t.x,p.y-t.y,portrait);this.updateNavHold(t,p);this.invalidateCanvas();return;}
       if(t.back){const travel=p.x-t.x,vertical=Math.abs(p.y-t.y);if(!this.canGestureBack()){t.back=false;}else if(!t.backActive&&vertical>12&&vertical>Math.max(0,travel)){t.back=false;}else{if(travel>24&&travel>vertical*1.5&&!t.backActive)t.backActive=true;if(t.backActive){this._backBubble={dx:Math.max(0,travel),y:p.y};this.invalidateCanvas();}return;}}
+      if(this._workspace==='player'&&this._appPages.biliFeed)return;
       if(!t.moved||t.held)return;
       if(t.hit&&t.hit.action==='noop'){t.held=true;return;}
       if(this.showSettings||this.showChatSettings||this.viewerVisible){t.held=true;return;}
@@ -407,6 +409,7 @@ export default {
     },
     touchEnd(e){if(this.keyboardTouchEvent('end',e)){this._inputEnds=(this._inputEnds||0)+1;return;}this._inputEnds=(this._inputEnds||0)+1;this.cancelLongPress();this.cancelNavHold();this._backBubble=null;this.invalidateCanvas();if(this._pressed){this._pressed.release=Date.now();this.invalidateCanvas();}const t=this._touch,p=this.point(e)||t;this._touch=null;
       if(t&&(t.owner!==this.inputOwner()||this._sceneOwner!=null&&this._sceneOwner!==t.owner))return;
+      if(t&&this._workspace==='player'&&this._appPages.biliFeed&&t.y>=64&&t.y<=744&&t.moved&&!t.held){if(p&&Math.abs(p.y-t.y)>=52&&Math.abs(p.y-t.y)>Math.abs(p.x-t.x)*1.4)this._appPages.biliFeed.move(p.y<t.y?1:-1);return;}
       if(t&&t.edge){if(!t.held){const commit=!!p&&this.homeGesture(t,p);if(t.navStarted)this.finishNavigationMotion(commit);if(t.holdReady&&commit){this.openTasks();return;}if(commit&&!t.desktopEdge)this.gestureHome();}return;}
       if(t&&t.back&&t.moved){const commit=!!p&&t.backActive&&p.x-t.x>=56&&p.x-t.x>Math.abs(p.y-t.y)*1.5;if(commit)this.gestureBack();return;}
       if(t&&t.photoSwipe&&this._loli.storage.photo){if(Math.abs(p.x-t.x)>40)this._loli.storage.nextPhoto(p.x<t.x?1:-1);return;}
