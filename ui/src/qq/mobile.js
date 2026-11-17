@@ -1,3 +1,4 @@
+import {wideChat} from '../framework/wide-chat';
 import {sortedChats,chatPreferences,chatKey} from './mobile-state';
 import {qqExtraPanel} from './mobile-panels';
 import {chatTypography as type} from '../framework/text-layout';
@@ -11,6 +12,7 @@ function avatar(s,v,id,name,x,y,size=40,type='private') {s.rect(x,y,size,size,'#
 function parts(v,m){try{const result=[...(v.getReplyParts?.(m)||[]),...(v.getBodyParts(m)||[])];if(result.length)return result;}catch(e){}return [{type:'text',text:m.text||''}];}
 function overlay(s,v,title){s.rect(0,0,s.w,s.h,'#f5f6f8');s.hit(0,0,s.w,s.h,'noop');icon(s,'chevron',4,4,'closeModal');t(s,title,50,8,s.w-100,32,18);s.rect(0,49,s.w,1,'#e8ebef');}
 export function mobileQQScene(v,portrait=true){
+ if(!portrait&&!v._panel&&!v.showSettings&&!v.showChatSettings&&!v.viewerVisible&&!v.forwardPreviewVisible&&!v._qqSelecting)return wideChat(v,v,true);
  const s=new Scene(portrait?280:936,portrait?936:280),W=s.w,H=s.h,chat=!!v._qqMobileChat&&!!v.currentChat;s.portrait=portrait;s.light=true;v._chatListWidth=chat?0:W;
  s.rect(0,0,W,H,chat?'#f2f2f4':'#ffffff');
  if(!chat){

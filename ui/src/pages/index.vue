@@ -400,12 +400,12 @@ export default {
       if(t.hit&&t.hit.action==='noop'){t.held=true;return;}
       if(this.showSettings||this.showChatSettings||this.viewerVisible){t.held=true;return;}
       if(this._overview){const portrait=this._loli.orientation==='portrait';this._tasks.scroll(portrait?-dy:-dx,portrait);this.invalidateCanvas();return;}
-      if(this._workspace==='port'){const p=this._appPages.get();p._labOffset=Math.max(0,Math.min(p._labMax||0,(p._labOffset||0)+(p._labReverse?dy:-dy)));if(this._appPages.active==='assis')p.followBottom=p._labOffset<8;this.invalidateCanvas();return;}
+      if(this._workspace==='port'){const p=this._appPages.get();if(p._wideChat&&t.x<348){p._wideListOffset=Math.max(0,Math.min(p._wideListMax||0,(p._wideListOffset||0)-dy));t.held=true;this.invalidateCanvas();return;}p._labOffset=Math.max(0,Math.min(p._labMax||0,(p._labOffset||0)+(p._labReverse?dy:-dy)));if(this._appPages.active==='assis')p.followBottom=p._labOffset<8;this.invalidateCanvas();return;}
       if(this._workspace==='loli'){const m=this._loli;if(m.storage&&m.storage.photo&&!m.dialog){const b=m.storage;if(b.zoom>1){b.panX=Math.max(-this._scene.w/2,Math.min(this._scene.w/2,b.panX+dx));b.panY=Math.max(-this._scene.h/2,Math.min(this._scene.h/2,b.panY+dy));}else if(Math.abs(p.x-t.x)>20)t.photoSwipe=true;this.invalidateCanvas();return;}if(m.dialog){if(m.storage&&['text','trash'].includes(m.dialog)){const b=m.storage,body=(this._scene.h>400?470:this._scene.h-28)-78,max=Math.max(0,(m.dialog==='trash'?b.trash.length*56:(b.textLines||[]).length*24)-body);b.textOffset=Math.max(0,Math.min(max,b.textOffset-dy));this.invalidateCanvas();}return;}if(m.page==='gallery'){m.storage.galleryOffset=Math.max(0,Math.min(m.storage.maxOffset||0,m.storage.galleryOffset-dy));this.invalidateCanvas();return;}
        if(['desktop','apps'].includes(m.page)){if(!t.homeSwipe&&Math.abs(p.x-t.x)>Math.abs(p.y-t.y)*1.2)t.homeSwipe=true;if(t.homeSwipe){m.homeOffset=Math.max(0,Math.min(((m.homePages||1)-1)*(m.homeWidth||936),(m.homeOffset||0)-dx));this.invalidateCanvas();}return;}if(m.page==='files')m.fileOffset=Math.max(0,Math.min(m.scrollMax||0,m.fileOffset-dy));else m.offset=Math.max(0,Math.min(m.scrollMax||0,m.offset-dy));this.invalidateCanvas();return;}
       if(this._panel==='message'){this._panel='';this.invalidateCanvas();return;}
       if(this._panel||this.forwardPreviewVisible){this._panelOffset=Math.max(0,(this._panelOffset||0)-dy);}
-      else if(!this._qqMobileChat&&p.x<(this._chatListWidth||244)&&!this.sideCollapsed){this._listOffset=Math.max(0,Math.min(this._listMax||0,(this._listOffset||0)-dy));}
+      else if(p.x<(this._chatListWidth||0)&&!this.sideCollapsed){this._listOffset=Math.max(0,Math.min(this._listMax||0,(this._listOffset||0)-dy));}
       else{this._messageOffset=Math.max(0,Math.min(this._messageMax||0,(this._messageOffset||0)+dy));this.msgAtBottom=this._messageOffset<8;}
       this.invalidateCanvas();
     },

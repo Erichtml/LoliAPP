@@ -1,3 +1,4 @@
+import {wideChat} from '../framework/wide-chat';
 import {toast as drawToast} from '../framework/feedback';
 import {cwsScene} from './cws-scene';
 import {Scene} from '../framework/scene';
@@ -19,6 +20,7 @@ function clamp(p,total,body){p._labMax=Math.max(0,total-body);p._labOffset=Math.
 function panelHeader(s,title){s.rect(0,0,s.w,s.h,bg);s.hit(0,0,s.w,s.h,'noop');icon(s,'chevron',0,4,'panel','');text(s,title,46,6,s.w-60,36,18);}
 function toast(s,v){drawToast(s,v._toast);}
 export function chatyScene(v,p){
+ p._wideChat=false;if(v._loli.orientation!=='portrait'&&!p._labPanel)return wideChat(v,p,false);
  const s=base(v),W=s.w,H=s.h,chat=!!p._mobileChatOpen&&!!p.currentChat;
  p._labReverse=chat&&!p._labPanel;
  icon(s,'chevron',0,4,chat?'chatBack':'mobileHome');text(s,chat?p.currentChat.name||'聊天':'Chaty',46,5,W-138,28,18);
