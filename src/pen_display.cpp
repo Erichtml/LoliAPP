@@ -71,7 +71,8 @@ void PenDisplay::present(SDL_Surface*surface){auto&s=*state;
     const int sx=portrait?s.lh-1-ly:lx,sy=portrait?lx:ly;
     pixel=*((uint32_t*)((uint8_t*)surface->pixels+sy*surface->pitch)+sx);
    }
-   dst[px]=pixel?pixel|0xff000000u:0u;
+   // Preserve coverage: partial-alpha UI must not seal the video plane below.
+   dst[px]=pixel;
   }
  }
  if(s.atomic){

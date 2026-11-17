@@ -1,5 +1,6 @@
 import {Scene} from '../framework/scene';
 const valid=url=>/^(https?:\/\/|file:\/\/|\/userdisk\/|\/storage\/|\/sdcard\/)/i.test(url);
+export function videoViewport(width,height){const scale=Math.min(width/936,height/280),ox=(width-936*scale)/2,oy=(height-280*scale)/2;const left=Math.round(ox),right=Math.round(ox+936*scale),top=Math.round(oy+44*scale),bottom=Math.round(oy+212*scale);return {x:top,y:width-right,w:bottom-top,h:right-left};}
 const time=ms=>{const s=Math.floor(Math.max(0,ms)/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 // Video owns decoding and the hardware surface; this module owns all UI and lifecycle.
 export class NativePlayer {
@@ -10,9 +11,9 @@ export class NativePlayer {
   try{if(!this.video||typeof this.video.play!=='function')throw new Error('设备未提供原生视频接口');
    // Host cfg dimensions only. Reserve header and transport areas in landscape coordinates.
    this.width=width;this.height=height;
-   const h=Math.max(1,Math.round(height*0.6)),y=Math.max(0,Math.round(height*0.16));
+   const rect=videoViewport(width,height);
    let path=url;if(/^https?:\/\//i.test(url)&&!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(url)&&typeof this.video.getProxyUrl==='function'){const bili=/\.(bilivideo\.com|bilivideo\.cn|bilibili\.com)([:/])/i.test(url);path=bili?this.video.getProxyUrl(url,'https://www.bilibili.com','Mozilla/5.0','https://www.bilibili.com'):this.video.getProxyUrl(url);if(!path)throw new Error('视频代理初始化失败');}
-   const ok=this.video.play(path,y,0,h,Math.round(width),true);
+   const ok=this.video.play(path,rect.x,rect.y,rect.w,rect.h,true);
    if(ok===false)throw new Error('视频启动失败');
   }catch(e){this.fail(e.message||String(e));}this.changed();
  }

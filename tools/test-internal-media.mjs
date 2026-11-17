@@ -12,3 +12,12 @@ manager.openVideo('https://example.invalid/test.mp4','测试');assert.equal(host
 const root=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8');assert.ok(root.includes("['port','keyboard','player'].includes(this._workspace)?portScene(this)"),'Root must render both keyboard and player workspaces');
 const managerSource=readFileSync(new URL('../ui/src/ports/manager.js',import.meta.url),'utf8');assert.ok(!managerSource.includes('Bili.methods.openPlayerWithCallback.call'),'Bili playback must not invoke Vue route');
 registerLocalKeyboard(null);console.log('PASS local input from QQ, landscape/portrait keyboard, cancel/confirm, internal video surface and return route');
+const {videoViewport,nativePlayerScene}=await import('../ui/src/ports/native-player.js');
+for(const [width,height] of [[936,280],[966,260],[960,280]]){
+ const s=nativePlayerScene({title:'视频',position:0,duration:0});s.dim('#000000b0');
+ const hole=s.commands.find(c=>c.kind==='videoHole');
+ for(const c of s.commands.filter(c=>c.kind==='rect'&&c.color==='#000000b0'))assert.ok(c.x+c.w<=hole.x||c.x>=hole.x+hole.w||c.y+c.h<=hole.y||c.y>=hole.y+hole.h,'Brightness must not fill video aperture');
+ const scaled=JSON.parse(s.serialize(width,height)).find(c=>c.kind==='videoHole'),r=videoViewport(width,height);
+ assert.deepEqual(r,{x:scaled.y,y:width-scaled.x-scaled.w,w:scaled.h,h:scaled.w});
+}
+console.log('PASS video plane rectangle matches scaled aperture and brightness excludes video');

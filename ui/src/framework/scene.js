@@ -34,5 +34,13 @@ export class Scene {
       return out;
     }));
   }
+  dim(color){
+    const hole=this.commands.find(c=>c.kind==='videoHole');
+    if(!hole){this.rect(0,0,this.w,this.h,color);return;}
+    this.rect(0,0,this.w,hole.y,color);
+    this.rect(0,hole.y+hole.h,this.w,this.h-hole.y-hole.h,color);
+    this.rect(0,hole.y,hole.x,hole.h,color);
+    this.rect(hole.x+hole.w,hole.y,this.w-hole.x-hole.w,hole.h,color);
+  }
   viewport(width,height){const scale=Math.min(width/this.w,height/this.h);return {scale,offsetX:(width-this.w*scale)/2,offsetY:(height-this.h*scale)/2};}
 }
