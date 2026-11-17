@@ -1,3 +1,4 @@
+import {toggleChatTheme} from '../framework/chat-theme';
 import {beginSelection,toggleSelection,beginForward,sendForward} from './mobile-forward';
 import {searchHistory} from './mobile-search';
 import {chooseFile,sendFile,startVoice,stopVoice,sendVoice} from './mobile-transfer';
@@ -7,7 +8,8 @@ export async function qqMobileAction(v,a,p){
  const panel=key=>{v._panel=key;v._panelOffset=0;v.showChatSettings=false;};
  const requireChat=()=>!!v.currentChat;
  const ask=async(initial,done)=>{const owner=chatKey(v.currentChat),q=await openHostKeyboard(initial||'');if(q!==null&&owner===chatKey(v.currentChat))done(q);};
- if(a==='qqMobileBack'){saveDraft(v);v._qqSelecting=false;v._qqSelected=[];v._qqMobileChat=false;}
+ if(a==='qqMobileTheme'){toggleChatTheme(v,'qq');}
+ else if(a==='qqMobileBack'){saveDraft(v);v._qqSelecting=false;v._qqSelected=[];v._qqMobileChat=false;}
  else if(a==='qqMobileChatMenu'){v._qqMenuChat=p||v.currentChat;panel('qqChatMenu');}
  else if(a==='qqMobileChatPreference'){const c=v._qqMenuChat;if(c){const prefs=chatPreferences(v)[chatKey(c)]||{};changeChatPreference(v,c,p,!prefs[p]);}}
  else if(a==='qqMobileMarkUnread'){const c=v._qqMenuChat,entry=(v.chatList||[]).find(x=>chatKey(x)===chatKey(c));if(entry){entry.unread=Math.max(1,entry.unread||0);v.saveChatListToDB();}v._panel='';}

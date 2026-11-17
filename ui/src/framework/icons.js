@@ -1,5 +1,6 @@
 // Original 24-unit outline icons, rasterized at the requested size by LunaSVG.
 const shapes={
+ moon:'<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>',
  'cws-send':'<path d="M12 20V4m-6 6 6-6 6 6"/>',
  'cws-stop':'<rect x="6" y="6" width="12" height="12" rx="2"/>',
  'cws-alarm':'<circle cx="12" cy="13" r="8"/><path d="M12 9v5l3 2M4 3 1 6m19-3 3 3M6 20l-2 3m14-3 2 3"/>',

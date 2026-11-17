@@ -1,13 +1,13 @@
 import {chatPreferences,chatKey} from './mobile-state';
 import {layoutText} from '../framework/text-layout';
 export function qqExtraPanel(s,v){
- const key=v._panel,W=s.w,H=s.h,blue='#0099ff',ink='#202124',dim='#9299a3';
+ const key=v._panel,W=s.w,H=s.h,blue=s.chatTheme.primary,ink=s.chatTheme.ink,dim=s.chatTheme.muted;
  if(!['qqAttachments','qqFaces','qqFullText','qqFile','qqRequests','qqMembers','qqMember','qqAlbums','qqAlbumMedia','qqNotice','qqEssence','qqSendFile','qqVoice','qqForward','qqChatMenu','qqAdd'].includes(key))return false;
  const titles={qqAttachments:'待发送图片',qqFaces:'表情',qqFullText:'消息全文',qqFile:'文件',qqRequests:'好友与入群申请',qqMembers:'群成员',qqMember:'成员资料',qqAlbums:'群相册',qqAlbumMedia:'相册内容',qqNotice:'群公告',qqEssence:'群精华消息',qqSendFile:'发送文件',qqVoice:'语音消息',qqForward:'转发消息',qqChatMenu:'会话管理',qqAdd:'添加'};
  const text=(value,x,y,w,h=28,size=14,color=ink,extra={})=>s.text(value||'',x,y,w,h,size,color,{valign:'center',...extra});
  const hit=(x,y,w,h,a,p)=>s.hit(x,y,w,h,a,p);
- const btn=(label,y,a,p)=>{s.rect(14,y,W-28,40,'#ffffff',10);text(label,24,y,W-48,40,14);hit(14,y,W-28,40,a,p);};
- s.blockInput();s.rect(0,0,W,H,'#f5f6f8');s.icon('chevron',16,16,18,'#4a515b');hit(0,0,46,48,'closeModal');text(titles[key],48,6,W-96,36,17,ink,{align:'center'});
+ const btn=(label,y,a,p)=>{s.rect(14,y,W-28,40,s.chatTheme.card,10);text(label,24,y,W-48,40,14);hit(14,y,W-28,40,a,p);};
+ s.blockInput();s.rect(0,0,W,H,s.chatTheme.bg);s.icon('chevron',16,16,18,s.chatTheme.ink);hit(0,0,46,48,'closeModal');text(titles[key],48,6,W-96,36,17,ink,{align:'center'});
  let off=Math.max(0,v._panelOffset||0);const top=56,body=H-top-8;
  if(key==='qqFullText'||key==='qqNotice'||key==='qqEssence'){
   const raw=key==='qqEssence'?v.groupEssenceText||'正在加载…':key==='qqNotice'?v.groupNoticeText||'正在加载…':v._qqFullMessage?.text||'';
@@ -21,10 +21,10 @@ export function qqExtraPanel(s,v){
  }
  if(key==='qqAdd'){btn('添加好友',66,'qqMobileAddFriend');btn('申请加入群聊',116,'qqMobileAddGroup');btn('好友与入群申请',166,'qqMobileRequests');btn('连接设置',216,'qqMobileConnection');return true;}
  if(key==='qqForward'){
-  const target=v._qqForwardTarget;const modes=[['merged','合并转发'],['separate','逐条转发']];modes.forEach(([mode,label],i)=>{const x=14+i*(W-28)/2;s.rect(x,56,(W-36)/2,36,(v._qqForwardMode||'merged')===mode?blue:'#ffffff',9);text(label,x,56,(W-36)/2,36,13,(v._qqForwardMode||'merged')===mode?'#ffffff':ink,{align:'center'});hit(x,56,(W-36)/2,36,'qqMobileForwardMode',mode);});
+  const target=v._qqForwardTarget;const modes=[['merged','合并转发'],['separate','逐条转发']];modes.forEach(([mode,label],i)=>{const x=14+i*(W-28)/2;s.rect(x,56,(W-36)/2,36,(v._qqForwardMode||'merged')===mode?blue:s.chatTheme.card,9);text(label,x,56,(W-36)/2,36,13,(v._qqForwardMode||'merged')===mode?'#ffffff':ink,{align:'center'});hit(x,56,(W-36)/2,36,'qqMobileForwardMode',mode);});
   text('共 '+(v._qqForwardMessages||[]).length+' 条 · '+(target?'发给 '+(target.name||target.id):'请选择接收会话'),16,96,W-32,30,12,dim);
   const rows=v.chatList||v.filteredChatList||[],by=134,bh=H-by-60;off=Math.min(off,Math.max(0,rows.length*54-bh));v._panelOffset=off;
-  s.withClip([12,by,W-24,bh],()=>{const first=Math.floor(off/54);rows.slice(first,first+Math.ceil(bh/54)+1).forEach((c,j)=>{const y=by+(first+j)*54-off,on=target&&String(target.id)===String(c.id)&&target.type===c.type;s.rect(12,y,W-24,48,on?'#dceeff':'#ffffff',10);text(c.name||c.id,24,y,W-48,48,14);hit(12,y,W-24,48,'qqMobileForwardTarget',c);});});btn(v._qqForwardBusy?'正在转发…':'确认转发',H-52,'qqMobileForwardSend');return true;
+  s.withClip([12,by,W-24,bh],()=>{const first=Math.floor(off/54);rows.slice(first,first+Math.ceil(bh/54)+1).forEach((c,j)=>{const y=by+(first+j)*54-off,on=target&&String(target.id)===String(c.id)&&target.type===c.type;s.rect(12,y,W-24,48,on?s.chatTheme.avatar:s.chatTheme.card,10);text(c.name||c.id,24,y,W-48,48,14);hit(12,y,W-24,48,'qqMobileForwardTarget',c);});});btn(v._qqForwardBusy?'正在转发…':'确认转发',H-52,'qqMobileForwardSend');return true;
  }
  if(key==='qqSendFile'){
   const f=v._qqPendingFile;text(f?.name||'文件',18,62,W-36,42,16);text('发送给 '+(f?.owner?.name||f?.owner?.id||''),18,108,W-36,28,13,dim);text(f?Math.ceil(f.size/1024)+' KB':'',18,142,W-36,24,12,dim);btn(v._qqTransferBusy?'正在发送…':'确认发送',178,'qqMobileSendFile');if(H>400)btn('取消',232,'qqMobileDiscardFile');return true;
@@ -59,7 +59,7 @@ export function qqExtraPanel(s,v){
   const m=v.selectedMember||{};rows=[{label:m.name||m.userId,value:m.role},...(!m.isSelf?[{label:'@ 此成员',a:'qqMobileMemberAction',p:'at'},{label:'发送私聊',a:'qqMobileMemberAction',p:'private'},{label:'拍一拍',a:'qqMobileMemberAction',p:'poke'}]:[]),...(m.canSetCard?[{label:'修改群名片',a:'qqMobileMemberAction',p:'card'}]:[]),...(m.canSetTitle?[{label:'修改专属头衔',a:'qqMobileMemberAction',p:'title'}]:[]),...(m.canOperate?[{label:'禁言 10 分钟',a:'qqMobileMemberAction',p:'mute'},{label:'解除禁言',a:'qqMobileMemberAction',p:'unmute'},{label:'移出群聊（需二次确认）',a:'qqMobileMemberAction',p:'kick'}]:[])];
  }
  const step=key==='qqRequests'?112:key==='qqAttachments'?86:62;off=Math.min(off,Math.max(0,rows.length*step-body));v._panelOffset=off;const first=Math.floor(off/step);
- s.withClip([12,top,W-24,body],()=>rows.slice(first,first+Math.ceil(body/step)+1).forEach((r,j)=>{const y=top+(first+j)*step-off;s.rect(12,y+2,W-24,step-6,'#ffffff',12);let x=24;if(r.src){const path=r.src.startsWith('file://')?r.src.slice(7):v.canvasImage(r.src);if(path)s.image(path,20,y+10,56,56,7);x=86;}text(r.label,x,y+6,W-x-18,28,14);text(r.value||'',x,y+33,W-x-18,24,11,dim);if(r.a)hit(12,y,W-24,step-6,r.a,r.p);
-  if(r.request){const pending=r.request.status==='pending';if(pending){[['拒绝',false],['同意',true]].forEach(([label,approve],i)=>{const bx=16+i*(W-32)/2;s.rect(bx,y+66,(W-40)/2,34,approve?blue:'#eef0f3',8);text(v.addReqOpBusy?'处理中…':label,bx,y+66,(W-40)/2,34,13,approve?'#ffffff':ink,{align:'center'});hit(bx,y+64,(W-40)/2,38,'qqMobileRequest',{id:r.request.id,approve});});}else text(v.requestStatusText?.(r.request)||'已处理',24,y+68,W-48,30,12,dim);}
+ s.withClip([12,top,W-24,body],()=>rows.slice(first,first+Math.ceil(body/step)+1).forEach((r,j)=>{const y=top+(first+j)*step-off;s.rect(12,y+2,W-24,step-6,s.chatTheme.card,12);let x=24;if(r.src){const path=r.src.startsWith('file://')?r.src.slice(7):v.canvasImage(r.src);if(path)s.image(path,20,y+10,56,56,7);x=86;}text(r.label,x,y+6,W-x-18,28,14);text(r.value||'',x,y+33,W-x-18,24,11,dim);if(r.a)hit(12,y,W-24,step-6,r.a,r.p);
+  if(r.request){const pending=r.request.status==='pending';if(pending){[['拒绝',false],['同意',true]].forEach(([label,approve],i)=>{const bx=16+i*(W-32)/2;s.rect(bx,y+66,(W-40)/2,34,approve?blue:s.chatTheme.input,8);text(v.addReqOpBusy?'处理中…':label,bx,y+66,(W-40)/2,34,13,approve?'#ffffff':ink,{align:'center'});hit(bx,y+64,(W-40)/2,38,'qqMobileRequest',{id:r.request.id,approve});});}else text(v.requestStatusText?.(r.request)||'已处理',24,y+68,W-48,30,12,dim);}
  }));if(!rows.length)text(key==='qqAttachments'?'暂无待发图片':'暂无记录',20,100,W-40,40,15,dim,{align:'center'});return true;
 }

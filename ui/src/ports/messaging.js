@@ -1,3 +1,4 @@
+import {setupChatTheme} from '../framework/chat-theme';
 import {wideChat} from '../framework/wide-chat';
 import {toast as drawToast} from '../framework/feedback';
 import {cwsScene} from './cws-scene';
@@ -6,52 +7,52 @@ import {MessageLayout} from '../qq/message-layout';
 import {layoutText,primeTextMetrics,textMetricsRevision} from '../framework/text-layout';
 const fg='#e8e8ef',dim='#92929f',accent='#bfb5df',bg='#15151a',card='#222229';
 const payload=(method,...args)=>({method,args});
-const text=(s,t,x,y,w,h=24,size=14,color=fg,extra={})=>s.text(String(t==null?'':t),x,y,w,h,size,color,{valign:'center',...extra});
+const text=(s,t,x,y,w,h=24,size=14,color=(s.chatTheme?.ink||fg),extra={})=>s.text(String(t==null?'':t),x,y,w,h,size,color,{valign:'center',...extra});
 const hit=(s,x,y,w,h,method,...args)=>s.hit(x,y,w,h,'portAction',payload(method,...args));
-function icon(s,g,x,y,method,...args){s.icon(g,x+11,y+11,18,fg);hit(s,x,y,40,40,method,...args);}
+function icon(s,g,x,y,method,...args){s.icon(g,x+11,y+11,18,s.chatTheme?.ink||fg);hit(s,x,y,40,40,method,...args);}
 function pill(s,x,y,w,h,label,fill,color){s.rect(x,y,w,h,fill,h/2);text(s,label,x+4,y,w-8,h,12,color,{align:'center'});}
-function button(s,label,x,y,w,method,args=[],on=false){s.rect(x,y,w,40,on?accent:card,12);text(s,label,x+8,y,w-16,40,14,on?'#202027':fg,{align:'center'});hit(s,x,y,w,40,method,...args);}
-function base(v){const portrait=v._loli.orientation==='portrait',s=new Scene(portrait?280:936,portrait?936:280);s.portrait=portrait;s.rect(0,0,s.w,s.h,bg);return s;}
+function button(s,label,x,y,w,method,args=[],on=false){s.rect(x,y,w,40,on?(s.chatTheme?.primary||accent):(s.chatTheme?.card||card),12);text(s,label,x+8,y,w-16,40,14,on?(s.chatTheme?.onPrimary||'#202027'):(s.chatTheme?.ink||fg),{align:'center'});hit(s,x,y,w,40,method,...args);}
+function base(v,p){const portrait=v._loli.orientation==='portrait',s=new Scene(portrait?280:936,portrait?936:280);s.portrait=portrait;if(p)setupChatTheme(s,p,'chaty');s.rect(0,0,s.w,s.h,s.chatTheme?.bg||bg);return s;}
 function avatar(s,v,p,id,name,x,y,size=38,type='private'){
- s.rect(x,y,size,size,'#36333f',size/2);text(s,Array.from(String(name||'?'))[0],x,y,size,size,16,accent,{align:'center'});
+ s.rect(x,y,size,size,s.chatTheme?.avatar||'#36333f',size/2);text(s,Array.from(String(name||'?'))[0],x,y,size,size,16,s.chatTheme?.accent||accent,{align:'center'});
  const url=p.avatarUrl&&p.avatarUrl(id,type),path=url&&v.canvasImage(url);if(path)s.image(path,x,y,size,size,size/2);
 }
 function clamp(p,total,body){p._labMax=Math.max(0,total-body);p._labOffset=Math.max(0,Math.min(p._labMax,p._labOffset||0));return p._labOffset;}
-function panelHeader(s,title){s.rect(0,0,s.w,s.h,bg);s.hit(0,0,s.w,s.h,'noop');icon(s,'chevron',0,4,'panel','');text(s,title,46,6,s.w-60,36,18);}
+function panelHeader(s,title){s.rect(0,0,s.w,s.h,s.chatTheme?.bg||bg);s.hit(0,0,s.w,s.h,'noop');icon(s,'chevron',0,4,'panel','');text(s,title,46,6,s.w-100,36,18);}
 function toast(s,v){drawToast(s,v._toast);}
 export function chatyScene(v,p){
  p._wideChat=false;if(v._loli.orientation!=='portrait'&&!p._labPanel)return wideChat(v,p,false);
- const s=base(v),W=s.w,H=s.h,chat=!!p._mobileChatOpen&&!!p.currentChat;
+ const s=base(v,p),W=s.w,H=s.h,chat=!!p._mobileChatOpen&&!!p.currentChat;
  p._labReverse=chat&&!p._labPanel;
  icon(s,'chevron',0,4,chat?'chatBack':'mobileHome');text(s,chat?p.currentChat.name||'聊天':'Chaty',46,5,W-138,28,18);
- text(s,p.wsConnected?'已连接':p.wsStatusMessage||'尚未连接',46,32,W-138,18,11,dim);icon(s,'search',W-82,6,'search');icon(s,'more',W-42,6,'chatSettings');
+ text(s,p.wsConnected?'已连接':p.wsStatusMessage||'尚未连接',46,32,W-138,18,11,s.chatTheme.muted);icon(s,'search',W-82,6,'search');icon(s,'more',W-42,6,'chatSettings');
  if(!chat){
   const tab=p.activeTab||'chats',rows=(tab==='groups'?p.filteredGroupList:tab==='contacts'?p.filteredFriendList:p.filteredChatList)||[],top=64,body=H-top-62,step=76,off=clamp(p,rows.length*step,body),first=Math.floor(off/step);
-  s.withClip([0,top,W,body],()=>rows.slice(first,first+Math.ceil(body/step)+1).forEach((c,j)=>{const id=c.id||c.group_id||c.user_id,name=c.name||c.nickname||c.remark||id,type=c.type||(tab==='groups'?'group':'private'),y=top+(first+j)*step-off;avatar(s,v,p,id,name,14,y+14,42,type);text(s,name,70,y+8,W-116,28,16);text(s,c.lastMsg||(type==='group'?'群聊':String(id||'')),70,y+37,W-90,24,12,dim);if(c.unread>0){s.rect(W-34,y+14,22,18,'#cbb3d6',9);text(s,c.unread>99?'99+':c.unread,W-34,y+12,22,22,11,'#25202b',{align:'center'});}s.rect(70,y+75,W-84,1,'#2a2931');hit(s,0,y,W,76,'chatSelect',{id,name,type});}));
-  if(!rows.length)text(s,p.searchText?'没有匹配结果':p._labError||'连接后同步会话',20,100,W-40,70,15,dim,{align:'center',wrap:true});
-  s.rect(0,H-60,W,60,'#1b1b21');[['chats','消息','chat'],['groups','群聊','group'],['contacts','联系人','user']].forEach(([key,label,g],i)=>{const x=i*W/3;s.icon(g,x+W/6-10,H-51,20,key===tab?accent:dim);text(s,label,x,H-28,W/3,22,12,key===tab?accent:dim,{align:'center'});hit(s,x,H-60,W/3,56,'chatTab',key);});
+  s.withClip([0,top,W,body],()=>rows.slice(first,first+Math.ceil(body/step)+1).forEach((c,j)=>{const id=c.id||c.group_id||c.user_id,name=c.name||c.nickname||c.remark||id,type=c.type||(tab==='groups'?'group':'private'),y=top+(first+j)*step-off;avatar(s,v,p,id,name,14,y+14,42,type);text(s,name,70,y+8,W-116,28,16);text(s,c.lastMsg||(type==='group'?'群聊':String(id||'')),70,y+37,W-90,24,12,s.chatTheme.muted);if(c.unread>0){s.rect(W-34,y+14,22,18,s.chatTheme.badge,9);text(s,c.unread>99?'99+':c.unread,W-34,y+12,22,22,11,s.chatTheme.ink,{align:'center'});}s.rect(70,y+75,W-84,1,s.chatTheme.line);hit(s,0,y,W,76,'chatSelect',{id,name,type});}));
+  if(!rows.length)text(s,p.searchText?'没有匹配结果':p._labError||'连接后同步会话',20,100,W-40,70,15,s.chatTheme.muted,{align:'center',wrap:true});
+  s.rect(0,H-60,W,60,s.chatTheme.rail);[['chats','消息','chat'],['groups','群聊','group'],['contacts','联系人','user']].forEach(([key,label,g],i)=>{const x=i*W/3;s.icon(g,x+W/6-10,H-51,20,key===tab?s.chatTheme.accent:s.chatTheme.muted);text(s,label,x,H-28,W/3,22,12,key===tab?s.chatTheme.accent:s.chatTheme.muted,{align:'center'});hit(s,x,H-60,W/3,56,'chatTab',key);});
  }else{
   const rows=p.displayedMessages||p.messages||[],top=60,body=H-top-96;
   if(!p._chatyLayout)p._chatyLayout=new MessageLayout();const layout=p._chatyLayout;layout.update(rows,p._msgRevision||0,W,null,m=>{try{return p.getBodyParts(m);}catch(e){return [{type:'text',text:m.text||''}];}});
   const off=clamp(p,layout.total,body),scroll=Math.max(0,layout.total-body-off);
-  s.withClip([0,top,W,body],()=>{for(const row of layout.visible(scroll,body)){const m=row.m,y=top+row.y-scroll,x=m.isSelf?W-row.w-14:50,by=y+row.header;if(m.isTip){text(s,m.text,16,y,W-32,28,12,dim,{align:'center'});continue;}
+  s.withClip([0,top,W,body],()=>{for(const row of layout.visible(scroll,body)){const m=row.m,y=top+row.y-scroll,x=m.isSelf?W-row.w-14:50,by=y+row.header;if(m.isTip){text(s,m.text,16,y,W-32,28,12,s.chatTheme.muted,{align:'center'});continue;}
    if(!m.isSelf&&row.showAvatar)avatar(s,v,p,m.senderId,m.senderName,8,y+4,32);
-   if(row.showSender)text(s,m.senderName||m.senderId,x,y,row.w,20,12,dim);
-   s.rect(x,by,row.w,row.bubbleH,m.isSelf?'#393245':card,12);hit(s,x,by,row.w,row.bubbleH,'chatMessage',m);
-   for(const b of row.blocks){const yy=by+9+b.y;if(b.image){const url=b.p.url||b.p.src,path=url&&v.canvasImage(url);if(path)s.image(path,x+12,yy,140,96,8);else text(s,'图片加载中',x+12,yy,row.w-24,96,14,dim);hit(s,x+12,yy,Math.min(140,row.w-24),96,'chatImage',{p:b.p,m,pi:b.pi});}else{text(s,b.text,x+12,yy,row.w-24,b.h,16,fg,{wrap:true,lineHeight:24,minSize:14});hit(s,x+8,yy,row.w-16,b.h,'chatPart',{p:b.p,m,pi:b.pi});}}
+   if(row.showSender)text(s,m.senderName||m.senderId,x,y,row.w,20,12,s.chatTheme.muted);
+   s.rect(x,by,row.w,row.bubbleH,m.isSelf?s.chatTheme.self:s.chatTheme.card,12);hit(s,x,by,row.w,row.bubbleH,'chatMessage',m);
+   for(const b of row.blocks){const yy=by+9+b.y;if(b.image){const url=b.p.url||b.p.src,path=url&&v.canvasImage(url);if(path)s.image(path,x+12,yy,140,96,8);else text(s,'图片加载中',x+12,yy,row.w-24,96,14,s.chatTheme.muted);hit(s,x+12,yy,Math.min(140,row.w-24),96,'chatImage',{p:b.p,m,pi:b.pi});}else{text(s,b.text,x+12,yy,row.w-24,b.h,16,s.chatTheme.ink,{wrap:true,lineHeight:24,minSize:14});hit(s,x+8,yy,row.w-16,b.h,'chatPart',{p:b.p,m,pi:b.pi});}}
    if(m.sendStatus==='failed'){text(s,'发送失败 · 重试',x+8,y+row.h-24,row.w-16,24,12,'#e69eaa');hit(s,x,y+row.h-24,row.w,24,'retrySendMessage',m);}
   }});
-  s.rect(0,H-94,W,94,'#1d1c23');icon(s,'image',4,H-88,'chatGallery');icon(s,'history',48,H-88,'loadMoreMessages');text(s,(p.pendingImages||[]).length?'已选 '+p.pendingImages.length+' 张图片':'',94,H-86,W-110,34,12,accent);
-  s.rect(12,H-46,W-88,36,'#2a2932',11);text(s,p._labDraft||'发消息…',22,H-46,W-110,36,14,p._labDraft?fg:dim);hit(s,12,H-50,W-88,44,'compose');button(s,'发送',W-68,H-48,60,'send',[],true);
+  s.rect(0,H-94,W,94,s.chatTheme.rail);icon(s,'image',4,H-88,'chatGallery');icon(s,'history',48,H-88,'loadMoreMessages');text(s,(p.pendingImages||[]).length?'已选 '+p.pendingImages.length+' 张图片':'',94,H-86,W-110,34,12,s.chatTheme.accent);
+  s.rect(12,H-46,W-88,36,s.chatTheme.input,11);text(s,p._labDraft||'发消息…',22,H-46,W-110,36,14,p._labDraft?s.chatTheme.ink:s.chatTheme.muted);hit(s,12,H-50,W-88,44,'compose');button(s,'发送',W-68,H-48,60,'send',[],true);
  }
  if(p._labPanel==='settings'){
-  panelHeader(s,'Chaty · 账户与连接');text(s,p.selfNick||p.selfId||'尚未连接',18,64,W-36,34,20);text(s,p._labError||p.wsStatusMessage||(p.wsConnected?'已连接':'尚未连接'),18,106,W-36,64,14,dim,{wrap:true});
+  panelHeader(s,'Chaty · 账户与连接');icon(s,s.light?'moon':'sun',W-42,4,'chatTheme');text(s,p.selfNick||p.selfId||'尚未连接',18,64,W-36,34,20);text(s,p._labError||p.wsStatusMessage||(p.wsConnected?'已连接':'尚未连接'),18,106,W-36,64,14,s.chatTheme.muted,{wrap:true});
   const columns=s.portrait?1:3,cw=(W-36-(columns-1)*10)/columns;
   [['重新连接','refreshData'],['修改昵称','editNickname'],['添加好友 / 群','chatAdd']].forEach(([label,method],i)=>button(s,label,18+(i%columns)*(cw+10),180+Math.floor(i/columns)*52,cw,method));
  }else if(p._labPanel==='add'){
   panelHeader(s,'添加聊天');button(s,'创建群聊',18,76,W-36,'openCreateGroup');button(s,'加入群聊',18,130,W-36,'openJoinGroup');
  }else if(p._labPanel==='message'){
-  s.hit(0,0,W,H,'portAction',payload('panel',''));const x=Math.max(10,W/2-130),y=Math.max(60,H-180);s.glass(x,y,260,58,20,'#33303ded');[['复制','copy'],['回复','replyMessage'],['撤回','recallMessage']].forEach(([label,method],i)=>{text(s,label,x+i*86,y,86,58,14,fg,{align:'center'});hit(s,x+i*86,y,86,58,method);});
+  s.hit(0,0,W,H,'portAction',payload('panel',''));const x=Math.max(10,W/2-130),y=Math.max(60,H-180);s.glass(x,y,260,58,20,s.chatTheme.island);[['复制','copy'],['回复','replyMessage'],['撤回','recallMessage']].forEach(([label,method],i)=>{text(s,label,x+i*86,y,86,58,14,s.chatTheme.ink,{align:'center'});hit(s,x+i*86,y,86,58,method);});
  }else if(p._labPanel==='image'){panelHeader(s,'图片');const path=p._labImage&&v.canvasImage(p._labImage);if(path)s.image(path,12,62,W-24,H-82);}
  toast(s,v);return s;
 }

@@ -1,3 +1,4 @@
+import {toggleChatTheme} from '../framework/chat-theme';
 import {BiliFeed} from './bili-feed';
 import {readCwsProfiles} from './cws-profiles';
 import {initCws,cwsAction} from './cws-actions';
@@ -127,6 +128,7 @@ export class AppPages {
    else if(method==='panel'){p._labPanel=args[0]||'';p._labOffset=0;}
    else if(method==='compose'){const q=await this.openKeyboard(p._labDraft);if(q!=null)p._labDraft=q;}
    else if(method==='send'){if(!p.currentChat)return;if(!p._labDraft.trim()&&!(p.pendingImages||[]).length)return;if(p.sendWithImages(p._labDraft)===true)p._labDraft='';}
+   else if(method==='chatTheme'&&this.active==='chaty'){toggleChatTheme(p,'chaty');}
    else if(method==='chatSettings'){p._labPanel=p._labPanel==='settings'?'':'settings';}
    else if(method==='loadMoreMessages'){p.loadMoreMessages();p._featureRevision=(p._featureRevision||0)+1;}
    else if(method==='tool'){if(args[0]==='gallery'){this.pause();this.host._workspace='loli';this.host._loli.openPage('gallery');this.host.animateCanvas();return;}const result=args[0]==='gallery'?await openHostGallery():await openHostTool(args[0]);if(result)p._labResult=result;}
