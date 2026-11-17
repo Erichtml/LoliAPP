@@ -538,7 +538,6 @@ export default {
         else if(a==='qqActivity')this._panel='qqActivity';
         else if(a==='qqQzoneEdit'){const value=await openHostKeyboard(this.qzoneContent||'');if(value!=null)this.qzoneContent=String(value);}
         else if(a==='qqQzonePublish')this.publishQzonePost();
-        else if(a==='qqMobileBack'){this._qqMobileChat=false;}
         else if(long&&a==='chat')await qqMobileAction(this,'qqMobileChatMenu',p);
         else if(a==='chat'){this._qqMobileChat=true;this.selectChat(p);this._messageOffset=0;}
         else if(a==='settings')this.openSettings();

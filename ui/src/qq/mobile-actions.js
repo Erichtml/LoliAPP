@@ -7,7 +7,8 @@ export async function qqMobileAction(v,a,p){
  const panel=key=>{v._panel=key;v._panelOffset=0;v.showChatSettings=false;};
  const requireChat=()=>!!v.currentChat;
  const ask=async(initial,done)=>{const owner=chatKey(v.currentChat),q=await openHostKeyboard(initial||'');if(q!==null&&owner===chatKey(v.currentChat))done(q);};
- if(a==='qqMobileChatMenu'){v._qqMenuChat=p||v.currentChat;panel('qqChatMenu');}
+ if(a==='qqMobileBack'){saveDraft(v);v._qqSelecting=false;v._qqSelected=[];v._qqMobileChat=false;}
+ else if(a==='qqMobileChatMenu'){v._qqMenuChat=p||v.currentChat;panel('qqChatMenu');}
  else if(a==='qqMobileChatPreference'){const c=v._qqMenuChat;if(c){const prefs=chatPreferences(v)[chatKey(c)]||{};changeChatPreference(v,c,p,!prefs[p]);}}
  else if(a==='qqMobileMarkUnread'){const c=v._qqMenuChat,entry=(v.chatList||[]).find(x=>chatKey(x)===chatKey(c));if(entry){entry.unread=Math.max(1,entry.unread||0);v.saveChatListToDB();}v._panel='';}
  else if(a==='qqMobileHideChat'){const c=v._qqMenuChat,key=String(c.type)+'_'+String(c.id);if(!(v.hiddenChats||[]).includes(key))v.hiddenChats=[...(v.hiddenChats||[]),key];v.persistHiddenChats();v._panel='';v.toast('已关闭会话，新消息到达后恢复');}
