@@ -47,7 +47,7 @@ export class AppPages {
    base.canvasImage=this.host.canvasImage.bind(this.host);base.avatarUrl=(user,type)=>{const page=this.pages[id];return page&&page.getChatyAvatarUrl?page.getChatyAvatarUrl(type,user):'';};
    const p=options?createController(options,base,()=>{if(!manager.dead&&manager.active===id&&manager.pages[id]&&manager.pages[id]._pageAlive){manager.host.invalidateCanvas();if(id==='assis'){manager.pages[id]._featureRevision=(manager.pages[id]._featureRevision||0)+1;}}}):base;
    this.pages[id]=p;
-   try{this.boot(id,p);}catch(e){p._labError=String(e.message||e);}
+   try{this.boot(id,p);p._labBootError='';}catch(e){p._labBootError=p._labError=String(e.message||e);p._pageAlive=false;}
   }
   this.resume();return true;
  }
@@ -82,7 +82,7 @@ export class AppPages {
   if(this.active==='rccws'){p.stopSessPoll();p.kxStopTicker();if(p._rcBgSyncActive)p._onAppVisibility(false);}
   if(this.active==='assis'&&p.aiAssisPullTimer){clearTimeout(p.aiAssisPullTimer);p.aiAssisPullTimer=null;}
  }
- resume(){const p=this.get();if(!p||this.dead||p._labRunning)return;p._labRunning=true;p._pageAlive=true;this.pollAt=0;
+ resume(){const p=this.get();if(!p||p._labBootError||this.dead||p._labRunning)return;p._labRunning=true;p._pageAlive=true;this.pollAt=0;
   if(this.active==='assis'&&p.bridge){p._labPoll=true;p.pullAiAssisState();}
   if(this.active==='rccws'&&p.$rccwsBridge&&p._rcBgSyncActive)p._onAppVisibility(true);
   if(this.active==='chaty'){p._chatyPageDestroyed=false;p.initChatyBackground(this.bridge);p.setupFixedConnection();}
@@ -94,10 +94,11 @@ export class AppPages {
  }
  close(id){const p=this.pages[id];if(!p)return;if(this.active===id){this.pause();this.active='';}if(p._imageReader)p._imageReader.pause();if(id==='assis')p.stopStream();if(id==='assis')aiAssisStopAll();if(p.$destroy)p.$destroy();delete this.pages[id];}
  destroy(){this.dead=true;for(const id of Object.keys(this.pages))this.close(id);}
- async action(payload,long=false){if(payload.method==='nativeVideo'){if(payload.args[0]==='close')this.closeVideo();else this.nativePlayer.action(...payload.args);return;}if(payload.method==='canvasKeyboard'){const [key,value]=payload.args||[];if(this.keyboard){if(key==='candidate')this.keyboard.select(value);else this.keyboard.key(key==='insert'?value:key);}this.host.invalidateCanvas();return;}const p=this.get();if(!p||!this.allowed(this.active)){this.host.toast('会员权益尚未确认');return;}const {method,args=[]}=payload;
+ async action(payload,long=false){if(!payload||!payload.method)return;if(payload.method==='mobileHome'){await this.host.dispatchLoli('loliPage','desktop');return;}if(payload.method==='retryBoot'){const id=this.active;this.close(id);await this.open(id);this.host.invalidateCanvas();return;}if(payload.method==='nativeVideo'){if(payload.args[0]==='close')this.closeVideo();else this.nativePlayer.action(...payload.args);return;}if(payload.method==='canvasKeyboard'){const [key,value]=payload.args||[];if(this.keyboard){if(key==='candidate')this.keyboard.select(value);else this.keyboard.key(key==='insert'?value:key);}this.host.invalidateCanvas();return;}const p=this.get();if(!p||!this.allowed(this.active)){this.host.toast('会员权益尚未确认');return;}const {method,args=[]}=payload;
   p._labError='';
   try{
    if(this.active==='rccws'&&await cwsAction(this,p,method,args,long)){}
+   else if(method==='utilityDay'){p._utilityDay=args[0];p._labOffset=0;}
    else if(method==='featureMessage'){if(!long)return;p._featureMessage=args[0];p._labPanel='message';}
    else if(method==='featureCopy'){const m=p._featureMessage||{},body=m.content;await copyHostText(typeof body==='string'?body:Array.isArray(body)?body.map(b=>b.text||'').join('\n'):m.text||'');p._labPanel='';}
    else if(method==='featureRetry'){if(this.active==='assis'){p.initBridge();p._labPoll=true;p.pullAiAssisState();}else{p.initRccwsBridge(p._featureBridge);p.loadRccwsSettings();if(p.rcToken&&p.rcWsUrl)p.rcConnect();}}

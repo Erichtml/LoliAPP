@@ -1,3 +1,4 @@
+import {toast} from '../framework/feedback';
 import {Scene} from '../framework/scene';
 const ink='#202124',muted='#93969c';
 const A=(method,...args)=>({method,args});
@@ -15,7 +16,7 @@ function bili(s,v,p){
  if((p._labPanel==='video'||p._labPanel==='comments')&&p.currentVideo){biliDetail(s,v,p);return;}
  const pink='#e65b87',wide=s.w>500,top=92,bottom=s.h-54,body=bottom-top;
  // Match the app's clean loading screen only while real first-load work is pending.
- if((p._labOpening||p.isLoading&&!p._labSeenContent)&&!p._labError&&!(p.videos||[]).length){s.image('asset://mobile/bili-wordmark.png',s.w/2-32,s.h-82,64,30);return;}if((p.videos||[]).length)p._labSeenContent=true;
+ if((p._labOpening||p.isLoading&&!p._labSeenContent)&&!p._labError&&!(p.videos||[]).length){icon(s,'chevron',0,2,'mobileHome');t(s,'正在加载视频',20,Math.max(52,s.h/2-24),s.w-40,40,15,muted,{align:'center'});s.image('asset://mobile/bili-wordmark.png',s.w/2-32,s.h-82,64,30);return;}if((p.videos||[]).length)p._labSeenContent=true;
  icon(s,'chevron',0,2,'mobileHome');pic(s,v,p.avatar||p.face,42,9,28,28,14);hit(s,40,2,36,40,'tab','mine','goNav','mine');
  s.rect(80,8,s.w-166,30,'#242427',16);s.icon('search',90,16,14,'#999ca3');t(s,p.keyword||'搜索你感兴趣的视频',110,9,s.w-200,28,11,muted);hit(s,80,4,s.w-166,40,'search');icon(s,'history',s.w-82,2,'tab','history','goHistory');icon(s,'more',s.w-42,2,'tab','fav','goFav');
  const selected=p.tab||'rcmd';tabs(s,[['rcmd','推荐','tab','rcmd','goRcmd'],['hot','热门','tab','hot','goHot'],['feed','动态','tab','feed','goFeed'],['history','历史','tab','history','goHistory'],['fav_folders','收藏','tab','fav','goFav']],selected,48,pink);
@@ -129,4 +130,4 @@ function shop(s,v,p){
  s.withClip([8,top,W-16,body],()=>rows.slice(first,first+Math.ceil(body/step)+1).forEach((it,j)=>{const y=top+(first+j)*step-off;s.rect(8,y+4,W-16,82,card,13);const path=it.img&&v.canvasImage(it.img);if(path)s.image(path,18,y+20,48,48,12);else s.icon('shop',31,y+32,22,'#bcb0cc');t(s,it.name||'未命名应用',78,y+11,W-112,27,14);t(s,it.desc||it.remark||it.version||'应用',78,y+39,W-112,32,11,muted,{wrap:true,lineHeight:15});s.icon('chevron',W-31,y+36,14,muted);hit(s,8,y+4,W-16,82,'shopDetail',it);}));
  if(!rows.length)empty(s,p,top+26);
 }
-export function mobilePortScene(v,id,p){const portrait=!!(v._loli&&v._loli.orientation==='portrait'),s=new Scene(portrait?280:936,portrait?936:280);s.portrait=portrait;s.light=id!=='bilibili';s.rect(0,0,s.w,s.h,s.light?'#ffffff':'#171719');const detailKey=p._labPanel==='shop'&&p._labItem?(p._labItem.id||p._labItem.appid||p._labItem.name||'item'):'';s.group('loli-page',id+':mobile:'+(p.tab||p.view||'')+':'+(p._labTab||'')+':'+(p._labPanel||'')+':'+detailKey,()=>{if(!v._appPages.allowed(id)){icon(s,'chevron',4,4,'mobileHome');empty(s,{_labError:'会员权益尚未确认，请刷新账户后重试'},80);return;}if(id==='bilibili')bili(s,v,p);else if(id==='music')music(s,v,p);else if(id==='shop')shop(s,v,p);else novel(s,v,p);});if(v._toast){s.rect(12,s.h-136,s.w-24,62,'#303238ed',12);t(s,v._toast,24,s.h-132,s.w-48,54,13,'#ffffff',{align:'center',wrap:true});}return s;}
+export function mobilePortScene(v,id,p){const portrait=!!(v._loli&&v._loli.orientation==='portrait'),s=new Scene(portrait?280:936,portrait?936:280);s.portrait=portrait;s.light=id!=='bilibili';s.rect(0,0,s.w,s.h,s.light?'#ffffff':'#171719');const detailKey=p._labPanel==='shop'&&p._labItem?(p._labItem.id||p._labItem.appid||p._labItem.name||'item'):'';s.group('loli-page',id+':mobile:'+(p.tab||p.view||'')+':'+(p._labTab||'')+':'+(p._labPanel||'')+':'+detailKey,()=>{if(!v._appPages.allowed(id)){icon(s,'chevron',4,4,'mobileHome');empty(s,{_labError:'会员权益尚未确认，请刷新账户后重试'},80);return;}if(id==='bilibili')bili(s,v,p);else if(id==='music')music(s,v,p);else if(id==='shop')shop(s,v,p);else novel(s,v,p);});toast(s,v._toast);return s;}

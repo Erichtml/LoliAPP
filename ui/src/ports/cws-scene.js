@@ -1,3 +1,4 @@
+import {toast} from '../framework/feedback';
 import {APP_VERSION} from '../framework/app-version';
 import {CWS_PERMISSIONS} from './cws-config';
 import {rckxAlarmsRead,rckxMemosRead} from './cc/rckx';
@@ -152,6 +153,6 @@ export function cwsScene(v,p){
  else if(p._labPanel){panel(s,p,p._labPanel==='history'?'home':p._labPanel);if(p._labPanel==='history'){s.commands=[];s.hits=[];s.rect(0,0,s.w,s.h,s.c.bg);header(s,p,'home');home(s,p);}}
  else if(view==='home')home(s,p);else chat(s,p,view==='kaxi');
  });
- if(v._toast){s.blockInput();const y=s.h-164;s.rect(16,y,s.w-32,54,s.c.btn,16);t(s,v._toast,28,y+4,s.w-56,46,13,s.c.ink,{wrap:true,align:'center'});}
+ toast(s,v._toast);
  return s;
 }

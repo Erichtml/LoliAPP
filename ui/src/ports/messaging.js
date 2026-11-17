@@ -1,3 +1,4 @@
+import {toast as drawToast} from '../framework/feedback';
 import {cwsScene} from './cws-scene';
 import {Scene} from '../framework/scene';
 import {MessageLayout} from '../qq/message-layout';
@@ -16,7 +17,7 @@ function avatar(s,v,p,id,name,x,y,size=38,type='private'){
 }
 function clamp(p,total,body){p._labMax=Math.max(0,total-body);p._labOffset=Math.max(0,Math.min(p._labMax,p._labOffset||0));return p._labOffset;}
 function panelHeader(s,title){s.rect(0,0,s.w,s.h,bg);s.hit(0,0,s.w,s.h,'noop');icon(s,'chevron',0,4,'panel','');text(s,title,46,6,s.w-60,36,18);}
-function toast(s,v){if(v._toast){s.rect(12,s.h-142,s.w-24,64,'#3a3549f5',14);text(s,v._toast,24,s.h-140,s.w-48,60,14,fg,{wrap:true});}}
+function toast(s,v){drawToast(s,v._toast);}
 export function chatyScene(v,p){
  const s=base(v),W=s.w,H=s.h,chat=!!p._mobileChatOpen&&!!p.currentChat;
  p._labReverse=chat&&!p._labPanel;

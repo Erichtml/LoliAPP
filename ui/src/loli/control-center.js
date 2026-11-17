@@ -1,3 +1,4 @@
+import {toast as sharedToast} from '../framework/feedback';
 import {Scene} from '../framework/scene';
 const ink='#f4f4f8',muted='#acaebd';
 const text=(s,t,x,y,w,h=28,size=16,color=ink)=>s.text(t||'',x,y,w,h,size,color,{valign:'center'});
@@ -28,7 +29,7 @@ export function controlScene(v){
   text(s,'向上轻扫收起',24,224,340,26,12,muted);
  }
  });
- if(v._toast){s.rect(12,s.h-100,s.w-24,64,'#303440',18);text(s,v._toast,24,s.h-92,s.w-48,48,14);}
+ sharedToast(s,v._toast);
  s.rect(s.w/2-36,s.h-10,72,3,'#ffffff88',2);return s;
 }
 export function sliderValue(hit,point){const r=hit.payload;return Math.max(r.key==='brightness'?.25:0,Math.min(1,r.vertical?1-(point.y-r.y)/r.h:(point.x-r.x)/r.w));}

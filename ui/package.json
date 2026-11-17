@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241362",
-  "version": "0.5.76",
+  "version": "0.5.77",
   "description": "自研 Canvas 框架：笔上 QQ 实验",
   "icon": "res/ios_icon.png",
   "quickjs": {

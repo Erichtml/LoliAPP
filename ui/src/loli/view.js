@@ -1,3 +1,4 @@
+import {toast as sharedToast} from '../framework/feedback';
 import {storageScene} from './storage-view';
 import {systemSettingsScene} from './system-settings-view';
 import {portraitSettings} from './settings-portrait';
@@ -57,7 +58,7 @@ function settings(s,m){
   s.button(m.updater&&m.updater.enabled?'自动下载：开':'自动下载：关',x+636,214,252,50,'loliAutoUpdate');
  }
 }
-function drawToast(s,v){s.group('loli-toast',v._toast||'',()=>{if(v._toast){const w=Math.min(416,s.w-32),x=(s.w-w)/2,y=s.h-76;card(s,x,y,w,44);label(s,v._toast,x+12,y+6,w-24,32,14,INK,'center');}});}
+function drawToast(s,v){sharedToast(s,v._toast);}
 export function loliScene(v){
  if(v._loli.unlocked&&['files','gallery'].includes(v._loli.page))return storageScene(v);
  if(v._loli.unlocked&&v._loli.page==='system')return systemSettingsScene(v);

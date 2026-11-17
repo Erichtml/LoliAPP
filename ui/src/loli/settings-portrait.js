@@ -1,3 +1,4 @@
+import {toast as sharedToast} from '../framework/feedback';
 import {Scene} from '../framework/scene';
 import {ACCENTS} from '../framework/theme';
 const muted='#9798a3',ink='#f0f0f4';
@@ -12,7 +13,7 @@ export function portraitSettings(v){
  tabs.forEach(([id,t],i)=>{const x=12+(i%2)*132,y=158+Math.floor(i/2)*48;s.button(t,x,y,124,40,'loliSettingsTab',id,m.settingsTab===id);});
  s.group('loli-page','portrait-settings:'+m.settingsTab,()=>{
  if(m.settingsTab==='general'){
-  row(s,'rotate','屏幕方向','桌面、设置、哔哩与小说',272,'loliOrientation',null,m.orientation==='portrait'?'竖屏':'横屏');
+  row(s,'rotate','屏幕方向','切换横屏与竖屏布局',272,'loliOrientation',null,m.orientation==='portrait'?'竖屏':'横屏');
   row(s,'spark','动画效果','页面切换与触摸反馈',372,'loliMotion',null,m.motion?'已开启':'已关闭');
   row(s,'wifi','系统设置','网络、蓝牙、声音与显示',472,'loliSystemOpen','wifi');
   row(s,'key','桌面入口','更改计算器中的解锁口令',672,'loliSecret');
@@ -36,6 +37,6 @@ export function portraitSettings(v){
  }
  });
  text(s,'Loli · 让小屏幕，也有好体验',20,862,240,28,12,'#676974');
- if(v._toast){s.rect(12,770,256,64,'#303139',18);text(s,v._toast,24,781,232,44,14);}
+ sharedToast(s,v._toast);
  return s;
 }

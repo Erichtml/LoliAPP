@@ -1,3 +1,5 @@
+import {utilityScene} from './utilities';
+import {toast,failure} from '../framework/feedback';
 import {nativePlayerScene} from './native-player';
 import {keyboardScene} from './keyboard';
 import {chatyScene,assistantScene} from './messaging';
@@ -51,9 +53,9 @@ function tools(s,p,id){const entries=id==='tools'?[['camera','拍照','camera'],
 export function portScene(v){
  if(v._workspace==='keyboard'&&v._appPages.keyboard)return keyboardScene(v._appPages.keyboard);
  if(v._appPages.nativePlayer&&v._appPages.nativePlayer.active)return nativePlayerScene(v._appPages.nativePlayer);
- const id=v._appPages.active,p=v._appPages.get();if(id==='assis'||id==='rccws')return assistantScene(v,id,p);if(id==='chaty')return chatyScene(v,p);if(['bilibili','music','novel','shop'].includes(id))return mobilePortScene(v,id,p);
+ const id=v._appPages.active,p=v._appPages.get();if(!p||p._labBootError){const portrait=!!(v._loli&&v._loli.orientation==='portrait'),s=new Scene(portrait?280:936,portrait?936:280);s.portrait=portrait;failure(s,'应用暂时无法打开',p&&p._labBootError||'应用尚未就绪');return s;}if(['tools','camera','gallery'].includes(id)||id==='timetable'&&v._loli&&v._loli.orientation==='portrait')return utilityScene(v,id,p);if(id==='assis'||id==='rccws')return assistantScene(v,id,p);if(id==='chaty')return chatyScene(v,p);if(['bilibili','music','novel','shop'].includes(id))return mobilePortScene(v,id,p);
  const s=new Scene(936,280);wallpaper(s,true);header(s);s.iconButton('chevron',24,8,'loliPage','desktop');const icon=appIcon(id);if(icon)s.image(icon,72,12,26,26,7);text(s,titles[id],icon?110:72,9,350,30,20);s.iconButton('search',792,8,'portAction',action('search'));s.iconButton('refresh',836,8,'portAction',action('refresh'));s.iconButton('more',880,8,'portAction',action('original'));
  s.group('loli-page',id+':'+(p._labTab||'')+':'+(p.tab||p.view||'')+':'+(p._labPanel||''),()=>{if(!v._appPages.allowed(id)){empty(s,{_labError:'会员权益尚未确认，请刷新账户后重试'});return;}if(id==='shop')shop(s,v,p);else if(id==='timetable')timetable(s,p);else tools(s,p,id);});
- if(v._toast){s.glass(260,216,416,42,12,'#26352bee');text(s,v._toast,276,222,384,28,14);}
+ toast(s,v._toast);
  return s;
 }
