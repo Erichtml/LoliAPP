@@ -27,7 +27,7 @@ export class Scene {
         out.w=Math.round(c.w*scale);out.h=Math.round(c.h*scale);
         out.x=Math.round(offsetX+(c.x+c.w/2)*scale-out.w/2);out.y=Math.round(offsetY+(c.y+c.h/2)*scale-out.h/2);
       }
-      if(c.size!=null)out.size=Math.max(c.minSize||1,Math.round(c.size*scale));
+      if(c.size!=null)out.size=Math.max(c.minSize||1,Math.round(c.size*scale*64)/64);
       if(c.lineHeight!=null)out.lineHeight=Math.max(1,Math.round(c.lineHeight*scale));
       if(c.radius!=null)out.radius=c.radius*scale;
       if(c.clip)out.clip=bounds(...c.clip);

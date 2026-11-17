@@ -14,7 +14,7 @@ export function primeTextMetrics(texts,size=16){
  for(const text of texts)for(const ch of String(text||'').slice(0,6000))if(ch!=='\r'&&ch!=='\n'&&!widths.has(ch))missing.add(ch);
  const chars=[...missing].filter(ch=>!widths.has(ch));
  for(let i=0;i<chars.length;i+=2000){
-  const rows=provider({text:chars.slice(i,i+2000).join(''),size:Math.max(14,Math.round(size*sizeScale)),weight:400,font:palette.font});
+  const rows=provider({text:chars.slice(i,i+2000).join(''),size:Math.max(8,Math.min(64,Math.round(size*sizeScale*64)/64)),weight:400,font:palette.font});
   if(!Array.isArray(rows))throw new Error('字体度量不可用');
   for(const row of rows)if(Array.isArray(row)&&Number.isInteger(row[0])&&Number.isFinite(row[1])&&row[1]>=0)widths.set(String.fromCodePoint(row[0]),row[1]/widthScale);
  }

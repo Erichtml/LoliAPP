@@ -31,7 +31,7 @@ std::vector<uint32_t> codepoints(const std::string&s){
  }return out;
 }
 bool isCjk(uint32_t cp){return (cp>=0x2e80&&cp<=0x9fff)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0x20000&&cp<=0x323af)||(cp>=0xff01&&cp<=0xff60);}
-struct Glyph{int left=0,top=0,advance=0,w=0,h=0;std::vector<uint8_t> mask;};
+struct Glyph{int left=0,top=0,w=0,h=0;float advance=0;std::vector<uint8_t> mask;};
 struct TaskShot{int w=0,h=0;uint64_t used=0;std::vector<uint8_t> pixels;};
 std::map<std::string,TaskShot> taskShots;
 uint64_t shotClock=0;
@@ -69,25 +69,25 @@ struct CanvasScene::State{
   }
  }
  ~State(){for(auto&[k,v]:texts)gpu.destroyTexture(v.texture);for(auto&[k,t]:vectors)gpu.destroyTexture(t.texture);for(auto&[k,v]:images)gpu.destroyTexture(v.texture);if(unified)FT_Done_Face(unified);if(cjk)FT_Done_Face(cjk);if(latin)FT_Done_Face(latin);if(ft)FT_Done_FreeType(ft);}
- const Glyph&glyph(uint32_t cp,int size,int weight=400,bool modern=true){uint64_t key=(modern?(uint64_t(1)<<63):0)|(uint64_t(weight)<<48)|(uint64_t(size)<<32)|cp;auto it=glyphs.find(key);if(it!=glyphs.end())return it->second;
+ const Glyph&glyph(uint32_t cp,float size,int weight=400,bool modern=true){const auto size64=unsigned(std::round(size*64));uint64_t key=(modern?(uint64_t(1)<<63):0)|(uint64_t(weight)<<48)|(uint64_t(size64)<<32)|cp;auto it=glyphs.find(key);if(it!=glyphs.end())return it->second;
   if(glyphs.size()>4096)glyphs.clear();FT_Face face=modern&&unified&&FT_Get_Char_Index(unified,cp)?unified:(FT_Get_Char_Index(latin,cp)?latin:cjk);
   if(face==unified&&!coordinates.empty()&&currentWeight!=weight){coordinates[weightAxis]=std::clamp(FT_Fixed(weight*65536),minWeight,maxWeight);FT_Set_Var_Design_Coordinates(face,FT_UInt(coordinates.size()),coordinates.data());currentWeight=weight;}
-  FT_Set_Pixel_Sizes(face,0,size);Glyph g;
-  // Align dense CJK stems to the pixel grid, including unhinted Noto outlines.
-  // Latin keeps its existing native hinting; use grayscale, never RGB subpixels.
-  const auto hint=isCjk(cp)?(FT_LOAD_FORCE_AUTOHINT|FT_LOAD_TARGET_NORMAL):(face==cjk?FT_LOAD_TARGET_LIGHT:FT_LOAD_TARGET_NORMAL);
+  FT_Set_Char_Size(face,0,FT_F26Dot6(size64),72,72);Glyph g;
+  // Modern UI: preserve horizontal outlines, hint vertically, use grayscale coverage.
+  // Classic retains its prior grid fitting for users who prefer that appearance.
+  const auto hint=FT_LOAD_NO_BITMAP|(modern?FT_LOAD_TARGET_LIGHT:(isCjk(cp)?(FT_LOAD_FORCE_AUTOHINT|FT_LOAD_TARGET_NORMAL):FT_LOAD_TARGET_NORMAL));
   if(!FT_Load_Char(face,cp,hint)){
    if(face!=unified&&weight>400&&face->glyph->format==FT_GLYPH_FORMAT_OUTLINE){
     const FT_Pos grade=FT_Pos((weight-400)*64/400);
     FT_Outline_EmboldenXY(&face->glyph->outline,grade,grade);
    }
-   FT_Render_Glyph(face->glyph,FT_RENDER_MODE_NORMAL);auto s=face->glyph;g.left=s->bitmap_left;g.top=s->bitmap_top;g.advance=int(s->advance.x>>6);g.w=s->bitmap.width;g.h=s->bitmap.rows;g.mask.resize(g.w*g.h);for(int y=0;y<g.h;y++)std::copy_n(s->bitmap.buffer+y*s->bitmap.pitch,g.w,g.mask.data()+y*g.w);}
+   FT_Render_Glyph(face->glyph,FT_RENDER_MODE_NORMAL);auto s=face->glyph;g.left=s->bitmap_left;g.top=s->bitmap_top;g.advance=modern?float(s->advance.x+s->lsb_delta-s->rsb_delta)/64.f:float(s->advance.x)/64.f;g.w=s->bitmap.width;g.h=s->bitmap.rows;g.mask.resize(g.w*g.h);for(int y=0;y<g.h;y++)std::copy_n(s->bitmap.buffer+y*s->bitmap.pitch,g.w,g.mask.data()+y*g.w);}
   return glyphs.emplace(key,std::move(g)).first->second;
  }
  // Layout and painting share this exact glyph cache, font fallback and hinting.
  std::string metrics(const std::string&input){
   J request;if(!J::parse(input,request)||!request.isObj())return "[]";
-  const int size=std::clamp(int(request.getNumber("size",16)),8,64),weight=std::clamp(int(request.getNumber("weight",400)),400,600);
+  const float size=std::clamp(float(request.getNumber("size",16)),8.f,64.f);const int weight=std::clamp(int(request.getNumber("weight",400)),400,600);
   const bool modern=request.getString("font","modern")!="classic";
   std::string out="[";bool first=true;
   for(auto cp:codepoints(request.getString("text").substr(0,16384))){
@@ -108,11 +108,10 @@ struct CanvasScene::State{
   auto key=std::string(modern?"modern|":"classic|")+std::to_string(weight)+"|"+j.getString("text")+"|"+std::to_string(tw)+","+std::to_string(th)+","+std::to_string(j.getNumber("size",16))+","+std::to_string(j.getNumber("lineHeight",0))+j.getString("color")+j.getString("align")+j.getString("valign")+(j.getBool("wrap")?"w":"s");
   auto cached=texts.find(key);if(cached!=texts.end()){cached->second.used=++clock;SDL_SetTextureAlphaMod(cached->second.texture,opacity);copy(cached->second.texture,nullptr,&target);return;}
   auto chars=codepoints(j.getString("text").substr(0,16384));
-  int size=std::clamp(int(j.getNumber("size",16)),8,64);
-  if(std::any_of(chars.begin(),chars.end(),isCjk))size=std::max(size,14);
-  int lineH=std::max(size,int(j.getNumber("lineHeight",size+5)));bool wrap=j.getBool("wrap",false);Color c=parseColor(j,"color");
-  int available=tw;int lines=std::max(1,int(box.h)/lineH);std::vector<std::vector<uint32_t>> rows(1);int used=0;
-  for(auto cp:chars){if(cp=='\r')continue;int advance=glyph(cp,size,weight,modern).advance;if(cp=='\n'||used+advance>available){if(!wrap||int(rows.size())>=lines){auto&row=rows.back();while(!row.empty()&&used+glyph(0x2026,size,weight,modern).advance>available){used-=glyph(row.back(),size,weight,modern).advance;row.pop_back();}row.push_back(0x2026);break;}rows.emplace_back();used=0;if(cp=='\n')continue;}rows.back().push_back(cp);used+=advance;}
+  const float size=std::clamp(float(j.getNumber("size",16)),8.f,64.f);
+  int lineH=std::max(int(std::ceil(size)),int(j.getNumber("lineHeight",size+5)));bool wrap=j.getBool("wrap",false);Color c=parseColor(j,"color");
+  int available=tw;int lines=std::max(1,int(box.h)/lineH);std::vector<std::vector<uint32_t>> rows(1);float used=0;
+  for(auto cp:chars){if(cp=='\r')continue;float advance=glyph(cp,size,weight,modern).advance;if(cp=='\n'||used+advance>available){if(!wrap||int(rows.size())>=lines){auto&row=rows.back();while(!row.empty()&&used+glyph(0x2026,size,weight,modern).advance>available){used-=glyph(row.back(),size,weight,modern).advance;row.pop_back();}row.push_back(0x2026);break;}rows.emplace_back();used=0;if(cp=='\n')continue;}rows.back().push_back(cp);used+=advance;}
   SDL_Surface*surface=SDL_CreateRGBSurfaceWithFormat(0,tw,th,32,SDL_PIXELFORMAT_RGBA32);if(!surface)return;SDL_FillRect(surface,nullptr,0);
   int ascent=0,descent=0;
   for(const auto&row:rows)for(auto cp:row){const auto&g=glyph(cp,size,weight,modern);ascent=std::max(ascent,g.top);descent=std::max(descent,g.h-g.top);}
@@ -120,9 +119,9 @@ struct CanvasScene::State{
   // for the entire multiline block so mixed Chinese/Latin rows stay aligned.
   const int inkHeight=ascent+descent,leading=std::max(0,(lineH-inkHeight)/2);
   int y=0;if(j.getString("valign")=="center")y=std::max(0,(th-(int(rows.size())-1)*lineH-inkHeight)/2)-leading;
-  for(auto&row:rows){int rowWidth=0;for(auto cp:row)rowWidth+=glyph(cp,size,weight,modern).advance;int x=0;if(j.getString("align")=="center")x+=std::max(0,(available-rowWidth)/2);else if(j.getString("align")=="right")x+=std::max(0,available-rowWidth);
+  for(auto&row:rows){float rowWidth=0;for(auto cp:row)rowWidth+=glyph(cp,size,weight,modern).advance;float x=0;if(j.getString("align")=="center")x+=std::max(0.f,(available-rowWidth)/2);else if(j.getString("align")=="right")x+=std::max(0.f,available-rowWidth);
    int baseline=y+leading+ascent;
-   for(auto cp:row){const auto&g=glyph(cp,size,weight,modern);for(int dy=0;dy<g.h;dy++)for(int dx=0;dx<g.w;dx++){unsigned a=g.mask[dy*g.w+dx]*unsigned(c.a)/255;int px=x+g.left+dx,py=baseline-g.top+dy;if(a&&px>=0&&py>=0&&px<tw&&py<th){auto*dst=static_cast<uint8_t*>(surface->pixels)+py*surface->pitch+px*4;dst[0]=c.r;dst[1]=c.g;dst[2]=c.b;dst[3]=uint8_t(a+unsigned(dst[3])*(255-a)/255);}}x+=g.advance;}y+=lineH;
+   for(auto cp:row){const auto&g=glyph(cp,size,weight,modern);for(int dy=0;dy<g.h;dy++)for(int dx=0;dx<g.w;dx++){unsigned a=g.mask[dy*g.w+dx]*unsigned(c.a)/255;int px=int(std::round(x))+g.left+dx,py=baseline-g.top+dy;if(a&&px>=0&&py>=0&&px<tw&&py<th){auto*dst=static_cast<uint8_t*>(surface->pixels)+py*surface->pitch+px*4;dst[0]=c.r;dst[1]=c.g;dst[2]=c.b;dst[3]=uint8_t(a+unsigned(dst[3])*(255-a)/255);}}x+=g.advance;}y+=lineH;
   }
   auto*texture=gpu.createTexture(painter,surface);SDL_FreeSurface(surface);if(!texture)return;SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);size_t bytes=size_t(tw)*th*4;
   while(!texts.empty()&&(textBytes+bytes>6*1024*1024||texts.size()>=256)){auto oldest=std::min_element(texts.begin(),texts.end(),[](auto&a,auto&b){return a.second.used<b.second.used;});textBytes-=oldest->second.bytes;gpu.destroyTexture(oldest->second.texture);texts.erase(oldest);}
