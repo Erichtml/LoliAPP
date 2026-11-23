@@ -5,8 +5,8 @@
   </div>
 </template>
 <script>
-import { Frame } from 'framelab';
-import { lifecycle } from '../lifecycle';
+import { Frame } from '../compat/falcon/native-frame';
+import { lifecycle } from '../system/lifecycle';
 export default {
   data() { let size={width:0,height:0};try{size=Frame.displayConfig();}catch(e){}return {canvasWidth:size.width,canvasHeight:size.height,message:'正在初始化原生显示…'}; },
   mounted() {

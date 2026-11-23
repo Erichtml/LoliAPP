@@ -79,10 +79,12 @@ struct Renderer {
     float coverage=clamp(.5-d,0.0,1.0);vec4 c=tint;
     if(mode>.5&&mode<1.5)c=texture2D(source,clamp((p-box.xy)/box.zw,0.0,1.0));
     if(mode>1.5){vec2 local=p-box.xy;float edge=min(min(local.x,local.y),min(box.z-local.x,box.w-local.y));float influence=max(0.0,1.0-edge/12.0);
-     vec2 pp=p+(local-box.zw*.5)/max(box.zw*.5,vec2(1.0))*refraction*influence*influence;
+     bool fullBlur=mode>2.5;
+     vec2 pp=fullBlur?p:p+(local-box.zw*.5)/max(box.zw*.5,vec2(1.0))*refraction*influence*influence;
+     float spacing=fullBlur?refraction*.5:1.5;
      vec3 blur=vec3(0.0);
-     for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 uv=clamp((pp+vec2(float(x),float(y))*1.5)/size,vec2(0.0),vec2(1.0));blur+=texture2D(source,vec2(uv.x,1.0-uv.y)).rgb;}
-     c=vec4(mix(blur/25.0,tint.rgb,tint.a),1.0);if(d> -1.3)c.rgb=min(c.rgb+vec3(9.0/255.0),vec3(1.0));
+     for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 uv=clamp((pp+vec2(float(x),float(y))*spacing)/size,vec2(0.0),vec2(1.0));blur+=texture2D(source,vec2(uv.x,1.0-uv.y)).rgb;}
+     c=vec4(mix(blur/25.0,tint.rgb,tint.a),1.0);if(!fullBlur&&d> -1.3)c.rgb=min(c.rgb+vec3(9.0/255.0),vec3(1.0));
     }
     gl_FragColor=vec4(c.rgb,c.a*coverage*opacity);
    })GLSL";
@@ -125,13 +127,15 @@ struct Renderer {
    const int x=std::max({0,int(o.clipX),int(std::floor(o.x))}),y=std::max({0,int(o.clipY),int(std::floor(o.y))}),right=std::min({width,int(o.clipX)+std::max(0,int(o.clipW)),int(std::ceil(o.x+o.w))}),bottom=std::min({height,int(o.clipY)+std::max(0,int(o.clipH)),int(std::ceil(o.y+o.h))});if(right<=x||bottom<=y)continue;
    glEnable(GL_SCISSOR_TEST);if(x!=lastX||height-bottom!=lastY||right-x!=lastW||bottom-y!=lastH){lastX=x;lastY=height-bottom;lastW=right-x;lastH=bottom-y;glScissor(lastX,lastY,lastW,lastH);}float mode=0;
    if(o.kind==lflgpu::Texture){auto it=assets.find(o.id);if(it==assets.end())throw std::runtime_error("GPU texture missing");if(boundTexture!=it->second.texture){glBindTexture(GL_TEXTURE_2D,it->second.texture);boundTexture=it->second.texture;}mode=1;}
-   else if(o.kind==lflgpu::Glass){glBindTexture(GL_TEXTURE_2D,backdrop);boundTexture=backdrop;// Glass samples at most 8px refraction + 3px blur + linear filtering.
+   else if(o.kind==lflgpu::Glass||o.kind==lflgpu::Blur){
+    glBindTexture(GL_TEXTURE_2D,backdrop);boundTexture=backdrop;
+    const bool fullBlur=o.kind==lflgpu::Blur;
     // Preserve framebuffer coordinates while copying only the visible sample region.
-    const int halo=12,left=std::max(0,x-halo),top=std::max(0,y-halo),r=std::min(width,right+halo),b=std::min(height,bottom+halo);
-    glCopyTexSubImage2D(GL_TEXTURE_2D,0,left,height-b,left,height-b,r-left,b-top);mode=2;}
+    const int halo=fullBlur?17:12,left=std::max(0,x-halo),top=std::max(0,y-halo),r=std::min(width,right+halo),b=std::min(height,bottom+halo);
+    glCopyTexSubImage2D(GL_TEXTURE_2D,0,left,height-b,left,height-b,r-left,b-top);mode=fullBlur?3:2;}
    else if(o.kind!=lflgpu::Rect&&o.kind!=lflgpu::Hole)throw std::runtime_error("Unknown GPU operation");
    const bool blend=o.kind!=lflgpu::Hole;if(blending!=blend){blend?glEnable(GL_BLEND):glDisable(GL_BLEND);blending=blend;}
-   glUniform4f(uniform("box"),o.x,o.y,o.w,o.h);glUniform4f(uniform("tint"),o.r,o.g,o.b,o.a);glUniform1f(uniform("radius"),std::max(0.f,std::min(o.radius,std::min(o.w,o.h)*.5f)));glUniform1f(uniform("opacity"),std::max(0.f,std::min(o.opacity,1.f)));glUniform1f(uniform("refraction"),std::max(0.f,std::min(o.refraction,8.f)));glUniform1f(uniform("mode"),mode);
+   glUniform4f(uniform("box"),o.x,o.y,o.w,o.h);glUniform4f(uniform("tint"),o.r,o.g,o.b,o.a);glUniform1f(uniform("radius"),std::max(0.f,std::min(o.radius,std::min(o.w,o.h)*.5f)));glUniform1f(uniform("opacity"),std::max(0.f,std::min(o.opacity,1.f)));glUniform1f(uniform("refraction"),std::max(0.f,std::min(o.refraction,o.kind==lflgpu::Blur?16.f:8.f)));glUniform1f(uniform("mode"),mode);
    const float l=o.x/width*2-1,r=(o.x+o.w)/width*2-1,t=1-o.y/height*2,b=1-(o.y+o.h)/height*2;const GLfloat vertices[]={l,t,l,b,r,t,r,b};glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,vertices);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
   }
   glDisable(GL_SCISSOR_TEST);glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,memory+lflgpu::sceneOutput);if(glGetError()!=GL_NO_ERROR)throw std::runtime_error("GPU scene draw/readback error");

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
-import {LoliModel,APPS} from '../ui/src/loli/model.js';
-import {loliScene} from '../ui/src/loli/view.js';
-import {appIcon} from '../ui/src/loli/home.js';
+import {LoliModel,APPS} from '../ui/src/system/model.js';
+import {loliScene} from '../ui/src/components/shell/view.js';
+import {appIcon} from '../ui/src/components/shell/home.js';
 const m=new LoliModel(null,async()=>({}),()=>{});
 let s=loliScene({_loli:m});assert.ok(!s.commands.some(c=>c.kind==='glass'),'Hidden entrance must remain calculator-only');
 m.unlocked=true;m.page='desktop';m.apps=[{appid:'8001687764241341'},{appid:'8001687764241361'}];

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {qqMobileAction} from '../ui/src/qq/mobile-actions.js';
-import {Scene} from '../ui/src/framework/scene.js';
-import {mobileQQScene} from '../ui/src/qq/mobile.js';
+import {qqMobileAction} from '../ui/src/applications/qq/mobile-actions.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {mobileQQScene} from '../ui/src/applications/qq/mobile.js';
 const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
 const page=new Function('OriginalQQ','qqMobileAction',source)({},qqMobileAction);
 for(const portrait of [false,true])for(const input of ['button','gesture']){

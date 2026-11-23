@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {configureHostPage} from '../ui/src/framework/host-page.js';
-import {createSystemVolume} from '../ui/src/framework/system-volume.js';
+import {configureHostPage} from '../ui/src/compat/falcon/host-page.js';
+import {createSystemVolume} from '../ui/src/compat/x7/system-volume.js';
 let calls=[];assert.equal(configureHostPage({$npage:{setSupportBack:v=>calls.push(['back',v]),setSupportTopPanel:v=>calls.push(['top',v])}}),true);assert.deepEqual(calls,[['back',false],['top',false]]);assert.equal(configureHostPage({}),false);
 let level=37;const volume=createSystemVolume(name=>{assert.equal(name,'volume');return {Volume:class {getVolume(){return level;}setVolume(v){level=v;}}};},{exec(){throw Error('Must not bypass system manager');}});
 assert.deepEqual(await volume.read(),{value:.37,source:'system'});assert.equal(volume.write(.623),.62);assert.equal(level,62);assert.equal((await volume.read()).value,.62);assert.throws(()=>volume.write(NaN));

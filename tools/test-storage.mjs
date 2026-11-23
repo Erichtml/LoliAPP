@@ -3,18 +3,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {StorageBrowser,validName} from '../ui/src/loli/storage.js';
-import {storageScene} from '../ui/src/loli/storage-view.js';
-import {NavigationMotion} from '../ui/src/framework/navigation-motion.js';
-import {Scene} from '../ui/src/framework/scene.js';
+import {StorageBrowser,validName} from '../ui/src/system/storage.js';
+import {storageScene} from '../ui/src/components/shell/storage-view.js';
+import {NavigationMotion} from '../ui/src/system/navigation-motion.js';
+import {Scene} from '../ui/src/components/scene.js';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lfl-storage-')),db=new Map();
 const actual=p=>p.replace('/userdisk',dir),read=p=>fs.readdirSync(actual(p)).map(name=>{const st=fs.statSync(path.join(actual(p),name));return {name,isDir:st.isDirectory(),sizeBytes:st.size,mtime:st.mtimeMs/1000};});
 const m={path:'/userdisk',fileQuery:'',fileOffset:0,files:[],orientation:'portrait',page:'files',changed(){},bridge:{Dbase:{read:k=>db.get(k),write:(k,v)=>db.set(k,structuredClone(v))}},nativeFiles:{listFiles:read},filePath:f=>'/userdisk/'+f.name,visibleFiles(){return this.files.filter(f=>f.name.includes(this.fileQuery));},loadFiles(){this.files=read(this.path);this.fileOffset=0;}};
-m.storage=new StorageBrowser(m);const b=m.storage;b.io.run=async command=>execFileSync('bash',['-c',command.replaceAll('/userdisk',dir)],{encoding:'utf8'});
+m.bridge.Shell={execAsync:async command=>({output:execFileSync('bash',['-c',command.replaceAll('/userdisk',dir)],{encoding:'utf8'}).replaceAll(dir,'/userdisk')})};
+m.storage=new StorageBrowser(m);const b=m.storage;
 try{
  assert.equal(validName('../escape'),false);fs.writeFileSync(path.join(dir,"a'$(bad).txt"),'data');m.loadFiles();m.selection=m.files[0];await b.rename("renamed ' file.txt");assert.ok(fs.existsSync(path.join(dir,"renamed ' file.txt")));
  await b.mkdir('folder');m.selection=m.files.find(f=>f.name==="renamed ' file.txt");b.copy(false);m.path='/userdisk/folder';await b.paste();assert.ok(fs.existsSync(path.join(dir,'folder',"renamed ' file.txt")));await assert.rejects(b.paste());
- m.path='/userdisk';m.loadFiles();m.selection=m.files.find(f=>f.name==="renamed ' file.txt");await b.recycle();assert.equal(b.trash.length,1);assert.ok(!fs.existsSync(path.join(dir,"renamed ' file.txt")));await b.restore(b.trash[0]);assert.equal(b.trash.length,0);assert.ok(fs.existsSync(path.join(dir,"renamed ' file.txt")));
+ m.path='/userdisk';m.loadFiles();m.selection=m.files.find(f=>f.name==="renamed ' file.txt");await b.recycle();assert.equal(b.trash.length,1);assert.ok(!fs.existsSync(path.join(dir,"renamed ' file.txt")));
+ const recovered=new StorageBrowser(m);await recovered.refreshTrash();assert.deepEqual(recovered.trash,b.trash);await recovered.restore(recovered.trash[0]);recovered.destroy();await b.refreshTrash();assert.equal(b.trash.length,0);assert.ok(fs.existsSync(path.join(dir,"renamed ' file.txt")));
  fs.writeFileSync(path.join(dir,'a.png'),'fixture');b.scan();b.stopScan();assert.equal(b.scanning,false);assert.equal(b.timer,null);
  fs.mkdirSync(new URL('../out/mobile-ui/',import.meta.url),{recursive:true});
  for(const orientation of ['portrait','landscape']){m.orientation=orientation;m.loadFiles();for(const page of ['files','gallery']){m.page=page;const s=storageScene({_loli:m});for(const h of s.hits)assert.ok(h.x>=0&&h.y>=0&&h.x+h.w<=s.w&&h.y+h.h<=s.h,JSON.stringify(h));assert.ok(s.commands.length<150);fs.writeFileSync(new URL('../out/mobile-ui/storage-'+page+'-'+orientation+'.json',import.meta.url),s.serialize());}

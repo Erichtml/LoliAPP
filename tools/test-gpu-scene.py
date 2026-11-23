@@ -72,3 +72,27 @@ out,_=run([(-1,frame)]*12)
 stride=4+936*280*4
 assert all(out[i*stride:(i+1)*stride]==out[:stride] for i in range(12)), 'SVG cache churn changed repeated frames'
 print('PASS 80 SVG cache entries across repeated frames')
+
+# A full-screen blur changes edge sharpness without tinting flat colored areas.
+for w,h in [(936,280),(966,260)]:
+    for gpu in [False,True]:
+        for portrait in [False,True]:
+            sw,sh=(h,w) if portrait else (w,h)
+            edge=sw//2
+            base=[rect(0,0,sw,sh,'#203040'),rect(edge,0,sw-edge,sh,'#b06020')]
+            frames=[(-2 if portrait else -1,base+[dict(kind='blur',x=0,y=0,w=sw,h=sh,strength=s,opacity=1)]) for s in [0,4,10,16]]
+            raw,_=run(frames,gpu,w,h)
+            size=w*h*4
+            def sample(frame,x,y):
+                return pixel(frame,y,h-1-x,w) if portrait else pixel(frame,x,y,w)
+            previous=-1
+            for i in range(len(frames)):
+                frame=raw[i*(size+4)+4:(i+1)*(size+4)]
+                for y in [0,sh//2,sh-1]:
+                    assert sample(frame,1,y)==(32,48,64,255),(w,h,gpu,portrait,i,y)
+                    assert sample(frame,sw-2,y)==(176,96,32,255),(w,h,gpu,portrait,i,y)
+                variation=sum(abs(sample(frame,x,y)[0]-(32 if x<edge else 176))
+                              for x in range(edge-24,edge+24) for y in [0,sh//2,sh-1])
+                assert variation>previous,(w,h,gpu,portrait,i,variation,previous)
+                previous=variation
+print('PASS progressive full-screen blur without tint, on CPU and GLES at both resolutions and orientations')

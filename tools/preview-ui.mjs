@@ -1,9 +1,9 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {LoliModel} from '../ui/src/loli/model.js';
-import {loliScene} from '../ui/src/loli/view.js';
-import {RecentTasks} from '../ui/src/framework/tasks.js';
-import {tasksScene,taskMeta} from '../ui/src/loli/tasks-view.js';
-import {qqScene} from '../ui/src/qq/view.js';
+import {LoliModel} from '../ui/src/system/model.js';
+import {loliScene} from '../ui/src/components/shell/view.js';
+import {RecentTasks} from '../ui/src/system/tasks.js';
+import {tasksScene,taskMeta} from '../ui/src/components/shell/tasks-view.js';
+import {qqScene} from '../ui/src/applications/qq/view.js';
 const dir=process.argv[2]||'out/refinement';mkdirSync(dir,{recursive:true});
 const save=(name,s)=>writeFileSync(dir+'/'+name+'.json',s.serialize());
 const m=new LoliModel(null,async()=>({}),()=>{});m.unlocked=true;m.clock='09:41';m.date='11月11日 星期三';m.apps=[{appid:'8001687764241341'},{appid:'8001687764241359'},{appid:'8001687764241361'}];m.member={snapshot:()=>({status:'ready',tier:4,validUntil:Date.now()+100000}),dispose(){}};

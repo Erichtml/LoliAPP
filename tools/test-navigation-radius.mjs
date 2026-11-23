@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {NavigationMotion} from '../ui/src/framework/navigation-motion.js';
-import {Scene} from '../ui/src/framework/scene.js';
+import {NavigationMotion} from '../ui/src/system/navigation-motion.js';
+import {Scene} from '../ui/src/components/scene.js';
 for(const [w,h] of [[936,280],[280,936],[1280,400]])for(const commit of [false,true]){
  const motion=new NavigationMotion();motion.begin('home','task://navigation?1',w,h);
  const expected=20/280;let previous=Infinity;

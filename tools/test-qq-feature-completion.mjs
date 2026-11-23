@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {saveDraft,restoreDraft,selectDraftChat,chatKey} from '../ui/src/qq/mobile-state.js';
-import {qqMobileAction} from '../ui/src/qq/mobile-actions.js';
-import {mobileQQScene} from '../ui/src/qq/mobile.js';
-import QQ from '../ui/src/qq/original-page.js';
+import {saveDraft,restoreDraft,selectDraftChat,chatKey} from '../ui/src/applications/qq/mobile-state.js';
+import {qqMobileAction} from '../ui/src/applications/qq/mobile-actions.js';
+import {mobileQQScene} from '../ui/src/applications/qq/mobile.js';
+import QQ from '../ui/src/applications/qq/original-page.js';
 const data=new Map(),db={read:k=>data.get(k),write:(k,v)=>data.set(k,JSON.parse(JSON.stringify(v)))};
 const a={id:'123',type:'private',name:'小林'},b={id:'123',type:'group',name:'学习群'};
 const v={$qqDbase:db,currentChat:a,_draft:'A 草稿',pendingImages:['file:///userdisk/a.png'],toast(t){this.lastToast=t;},invalidateCanvas(){},canRecallMessage:QQ.methods.canRecallMessage,qqConnectionReady:true};

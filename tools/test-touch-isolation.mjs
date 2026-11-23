@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Scene} from '../ui/src/framework/scene.js';
-import {SceneMotion} from '../ui/src/framework/motion.js';
-import {assistantScene} from '../ui/src/ports/messaging.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {SceneMotion} from '../ui/src/system/motion.js';
+import {assistantScene} from '../ui/src/applications/legacy/messaging.js';
 const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
 const page=new Function('OriginalQQ',source)({});
 function setup(){return {...page.methods,_workspace:'qq',_scene:new Scene(936,280),_loli:{unlocked:true,page:'desktop'},point:e=>e,invalidateCanvas(){},dispatch(h){this.dispatched=h;}};}

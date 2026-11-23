@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {setTextMetricsProvider,setTextMetricsScale,primeTextMetrics,layoutText,chatTypography as type} from '../ui/src/framework/text-layout.js';
-import {palette} from '../ui/src/framework/theme.js';
-import {Scene} from '../ui/src/framework/scene.js';
-import {MessageLayout} from '../ui/src/qq/message-layout.js';
+import {setTextMetricsProvider,setTextMetricsScale,primeTextMetrics,layoutText,chatTypography as type} from '../ui/src/components/text-layout.js';
+import {palette} from '../ui/src/components/theme.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {MessageLayout} from '../ui/src/applications/qq/message-layout.js';
 const widths=new Map(JSON.parse(readFileSync(new URL('../out/text-metrics-16.json',import.meta.url))));let calls=0;
 setTextMetricsProvider(({text})=>{calls++;return [...text].map(c=>[c.codePointAt(0),widths.get(c.codePointAt(0))??16]);});
 primeTextMetrics(['WWW iii 中文消息']);

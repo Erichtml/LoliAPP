@@ -3,7 +3,7 @@ from pathlib import Path
 import re,shutil
 root=Path(__file__).resolve().parent.parent
 for folder,page in [('LoliAI','assis'),('LoliCC','rccws')]:
- src=Path('/tmp/coding')/folder/'ui/src';dst=root/'ui/src/ports'/('ai' if page=='assis' else 'cc');pending=[Path('pages/apps')/(page+'.vue')];seen=set()
+ src=Path('/tmp/coding')/folder/'ui/src';dst=root/'ui/src/applications'/('ai' if page=='assis' else 'cc');pending=[Path('pages/apps')/(page+'.vue')];seen=set()
  while pending:
   rel=pending.pop()
   if rel in seen:continue
@@ -18,9 +18,9 @@ for folder,page in [('LoliAI','assis'),('LoliCC','rccws')]:
    if image.exists():out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(image,out)
    text=text.replace("require('"+dep+"')","'asset://ports/"+image.name+"'")
   target=dst/rel.with_suffix('.js');target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text)
- (dst/'res/runtime-timers.js').write_text("export {setTimeout,clearTimeout,setInterval,clearInterval} from '../../../qq/res/runtime-timers.js';\n")
+ (dst/'res/runtime-timers.js').write_text("export {setTimeout,clearTimeout,setInterval,clearInterval} from '../../compat/falcon/runtime-timers.js';\n")
  # All feature tools use the framework's existing HTTP host client and caller AppID.
- (dst/'res/loli-host.js').write_text("export {openHostKeyboard,openHostGallery,openHostTool,copyHostText,hostNotify,hostRequest,refreshHostSession} from '../../../qq/res/loli-host.js';\nimport {registerNativeCore} from './native-core.js';\nexport function registerHostBridge(M){registerNativeCore(M);}\n")
+ (dst/'res/loli-host.js').write_text("export {openHostKeyboard,openHostGallery,openHostTool,copyHostText,hostNotify,hostRequest,refreshHostSession} from '../../system/services/loli-host.js';\nimport {registerNativeCore} from './native-core.js';\nexport function registerHostBridge(M){registerNativeCore(M);}\n")
  for name in ['CoreLogic.h','Json.h','JsonUtil.h']:
   target=root/'amr-native/cores'/('ai' if page=='assis' else 'cc')/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src.parent.parent/'jsapi/src/AppCore'/name,target)
 # Stream transport handles stay in the already-loaded host bridge. The C++ core

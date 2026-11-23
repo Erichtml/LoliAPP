@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict';
+import {importPreviewData} from '../ui/src/system/services/preview-migration.js';
+const old=new Map([['original_account',{cookie:'no'}],['framelab_qq_sys_login_session',{cookie:'no'}],['framelab_qq_native_account_session_v1',{cookie:'no'}],['framelab_qq_ob_ws_config',{wsUrl:'old'}],['framelab_qq_lab_loli_preferences',{font:'classic'}]]),own=new Map([['framelab_qq_lab_loli_preferences',{font:'modern'}]]);
+let reads=[],writes=[],flush=0;const source={list:()=>[...old.keys()],read:key=>(reads.push(key),old.get(key))},target={read:key=>own.get(key),write:(key,v)=>(writes.push(key),own.set(key,v)),flush:()=>flush++};
+const r=await importPreviewData(source,target);assert.equal(r.count,1);assert.equal(own.get('framelab_qq_ob_ws_config').wsUrl,'old');assert.equal(own.get('framelab_qq_lab_loli_preferences').font,'modern');assert.deepEqual(reads,['framelab_qq_ob_ws_config']);assert.equal((await importPreviewData(source,target)).already,true);assert.equal(flush,2);
+const raw={default:{Datas:source}},db={read:()=>null,write:()=>true};const {isolateQQBridge}=await import('../ui/src/applications/qq/isolation.js');assert.equal(isolateQQBridge(raw,{store:db,requirePrivate:true}).Datas.read('x'),null);assert.throws(()=>isolateQQBridge(raw,{requirePrivate:true}),/独立存储/);
+console.log('PASS explicit once-only preview migration, source account exclusion, no overwrite, durable marker and default-export private-store injection');

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {RimeResources,RIME_RESOURCE,RIME_ROOT} from '../ui/src/system/services/rime-resources.js';
+import {CanvasKeyboard} from '../ui/src/system/keyboard.js';
+const manifest=JSON.parse(readFileSync(new URL('../rime/package.json',import.meta.url),'utf8'));
+assert.equal(manifest.archive.sha256,RIME_RESOURCE.sha256);assert.equal(manifest.archive.size,RIME_RESOURCE.size);assert.equal(manifest.archive.path,'packages/'+RIME_RESOURCE.name);
+let finish,calls=0,command='';const resource=new RimeResources({execAsync:cmd=>{calls++;command=cmd;return new Promise(r=>{finish=()=>r({output:'\n__LFL_EXIT__0\n'});});}});
+const first=resource.ensure();assert.equal(resource.ensure(),first);assert.equal(calls,1);assert.ok(command.includes(RIME_ROOT));assert.ok(!command.includes('/userdisk/loliapp/'));assert.ok(command.includes('sha256sum'));assert.ok(command.includes('--proto =https'));assert.ok(command.includes('mv -f'));
+finish('');await first;await resource.ensure();assert.equal(calls,1,'A verified persistent dictionary must not be downloaded per keyboard opening');resource.destroy();await assert.rejects(resource.ensure(),/关闭/);
+let allow,starts=0;const spell={start(){starts++;return {state:'ready'};},createSession(){return {ok:true,sessionId:'s'};},destroySession(){},setStateCallback(){}};
+const bridge={Spell:spell,KeyboardServices:{rime:{ensure:()=>new Promise(r=>allow=r)}}};const keyboard=new CanvasKeyboard(bridge,'',()=>{},()=>{});assert.equal(starts,0);assert.equal(keyboard.resourcePending,true);keyboard.tick(Date.now()+70000);assert.equal(keyboard.failed,false,'Resource download has its own bounded timeout');keyboard.finish(null);allow();await Promise.resolve();await Promise.resolve();assert.equal(starts,0,'Closed keyboards cannot start an engine from a late download callback');
+console.log('PASS private Rime manifest/hash identity, single shared download, persistent reuse, timeout ownership, close and late callback isolation');

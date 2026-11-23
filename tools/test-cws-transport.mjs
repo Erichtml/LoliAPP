@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {featureBridge} from '../ui/src/ports/feature-bridge.js';
-import {AppPages} from '../ui/src/ports/manager.js';
+import {featureBridge} from '../ui/src/compat/x7/feature-bridge.js';
+import {AppPages} from '../ui/src/applications/legacy/manager.js';
 const db=new Map(),store={read:k=>db.get(k),write:(k,v)=>db.set(k,v)};
 let connections=0;
 function Socket(url){connections++;this.url=url;this.setEventCallback=()=>{};this.poll=()=>[];this.close=()=>{};this.destroy=()=>{};}

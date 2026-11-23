@@ -5,6 +5,14 @@
 #include "cores/ai/CoreLogic.h"
 #include "cores/cc/CoreLogic.h"
 #include <memory>
+#include "private-store-js.hpp"
+#include "camera-js.hpp"
+#include "audio-js.hpp"
+#include <JQuickContext.h>
+#include <set>
+static bool lifecycleRegistered=false;
+static std::set<std::string> cameraApps;
+static void coreLifecycle(JQuick::LifecycleState state,const std::string& appid){if(state==JQuick::LC_STATE_DESTROYED&&cameraApps.erase(appid)){localCamera().release();localAudio().command("stop");}}
 static loliai_core::CoreLogic ai;
 static lolicc_core::CoreLogic cc;
 static JSValue invoke(JSContext*ctx,JSValueConst,int argc,JSValueConst*argv,int kind){
@@ -27,6 +35,6 @@ static JSValue invoke(JSContext*ctx,JSValueConst,int argc,JSValueConst*argv,int 
   return JS_ParseJSON(ctx,out.data(),out.size(),"feature-core");
  }catch(const std::exception&e){return JS_ThrowInternalError(ctx,"%s",e.what());}
 }
-static int init(JSContext*ctx,JSModuleDef*m){for(int k=0;k<2;k++){auto o=JS_NewObject(ctx);JS_SetPropertyStr(ctx,o,"invoke",JS_NewCFunctionMagic(ctx,invoke,"invoke",2,JS_CFUNC_generic_magic,k));JS_SetModuleExport(ctx,m,k?"CCCore":"AICore",o);}return 0;}
-static JSModuleDef*load(JSContext*ctx,const char*name){if(strcmp(name,"labcores"))return nullptr;auto*m=JS_NewCModule(ctx,name,init);if(m){JS_AddModuleExport(ctx,m,"AICore");JS_AddModuleExport(ctx,m,"CCCore");}return m;}
+static int init(JSContext*ctx,JSModuleDef*m){if(!lifecycleRegistered){JQuick::registerAppLifecycle(&coreLifecycle);lifecycleRegistered=true;}cameraApps.insert(JQuick::getAppid(ctx));JS_SetModuleExport(ctx,m,"Storage",storageObject(ctx));JS_SetModuleExport(ctx,m,"Camera",cameraObject(ctx));JS_SetModuleExport(ctx,m,"Audio",audioObject(ctx));for(int k=0;k<2;k++){auto o=JS_NewObject(ctx);JS_SetPropertyStr(ctx,o,"invoke",JS_NewCFunctionMagic(ctx,invoke,"invoke",2,JS_CFUNC_generic_magic,k));JS_SetModuleExport(ctx,m,k?"CCCore":"AICore",o);}return 0;}
+static JSModuleDef*load(JSContext*ctx,const char*name){if(strcmp(name,"labcores"))return nullptr;auto*m=JS_NewCModule(ctx,name,init);if(m){JS_AddModuleExport(ctx,m,"Storage");JS_AddModuleExport(ctx,m,"Camera");JS_AddModuleExport(ctx,m,"Audio");JS_AddModuleExport(ctx,m,"AICore");JS_AddModuleExport(ctx,m,"CCCore");}return m;}
 extern "C" JQUICK_EXPORT void custom_init_jsapis(){registerCModuleLoader("labcores",load);}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {CanvasKeyboard,keyboardScene} from '../ui/src/ports/keyboard.js';
+import {CanvasKeyboard,keyboardScene} from '../ui/src/system/keyboard.js';
 let status={state:'starting',resourceProgress:20},creates=0,reloads=0;
 const spell={setStateCallback(cb){this.cb=cb;},start(){return status;},getStatus(){return status;},createSession(){creates++;return {ok:true,sessionId:'test'};},destroySession(){},reload(){reloads++;status={state:'ready'};}};
 let k=new CanvasKeyboard({Spell:spell},'',()=>{});assert.match(k.error,/20%/);k.key('n');assert.equal(k.text,'','Pending Chinese engine must not silently insert Latin');status={state:'ready'};k.tick(k.nextPoll);assert.equal(k.session,'test');assert.equal(k.error,'');assert.equal(creates,1);k.tick();assert.equal(creates,1);k.finish(null);spell.cb?.({state:'ready'});assert.equal(k.session,'');

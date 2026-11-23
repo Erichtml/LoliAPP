@@ -31,6 +31,46 @@ std::vector<uint32_t> codepoints(const std::string&s){
  }return out;
 }
 bool isCjk(uint32_t cp){return (cp>=0x2e80&&cp<=0x9fff)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0x20000&&cp<=0x323af)||(cp>=0xff01&&cp<=0xff60);}
+using CoverageTable = std::array<uint8_t, 256>;
+
+const CoverageTable& smallTextCoverage(Color ink) {
+ // Use a proxy for the backdrop because text textures also paint on moving
+ // and translucent surfaces. Match a fraction of the linear-light result
+ // in the renderer's usual sRGB blend, with more contrast for darker ink.
+ constexpr size_t buckets = 17;
+ static const auto tables = [] {
+  std::array<CoverageTable, buckets> result{};
+  const auto linearize = [](double value) {
+   return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+  };
+  const auto encode = [](double value) {
+   return value <= 0.0031308 ? 12.92 * value : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055;
+  };
+  for (size_t bucket = 0; bucket < result.size(); ++bucket) {
+   const double foreground = double(bucket) / (buckets - 1);
+   const double backdrop = 1.0 - foreground;
+   const double linearForeground = linearize(foreground);
+   const double linearBackdrop = linearize(backdrop);
+   for (size_t alpha = 1; alpha < 255; ++alpha) {
+    const double coverage = double(alpha) / 255.0;
+    const double contrast = 0.38 * linearBackdrop;
+    const double adjusted = coverage + contrast * coverage * (1.0 - coverage);
+    double corrected = adjusted;
+    if (bucket != (buckets - 1) / 2) {
+     const double blended = encode(linearBackdrop + adjusted * (linearForeground - linearBackdrop));
+     const double target = (blended - backdrop) / (foreground - backdrop);
+     corrected += 0.10 * (target - adjusted);
+    }
+    result[bucket][alpha] = uint8_t(std::lround(255.0 * std::clamp(corrected, 0.0, 1.0)));
+   }
+   result[bucket][255] = 255;
+  }
+  return result;
+ }();
+ const unsigned luminance = 2126u * ink.r + 7152u * ink.g + 722u * ink.b;
+ const size_t index = (luminance * (buckets - 1) + 1275000u) / 2550000u;
+ return tables[index];
+}
 struct Glyph{int left=0,top=0,w=0,h=0;float advance=0;std::vector<uint8_t> mask;};
 struct TaskShot{int w=0,h=0;uint64_t used=0;std::vector<uint8_t> pixels;};
 std::map<std::string,TaskShot> taskShots;
@@ -69,19 +109,40 @@ struct CanvasScene::State{
   }
  }
  ~State(){for(auto&[k,v]:texts)gpu.destroyTexture(v.texture);for(auto&[k,t]:vectors)gpu.destroyTexture(t.texture);for(auto&[k,v]:images)gpu.destroyTexture(v.texture);if(unified)FT_Done_Face(unified);if(cjk)FT_Done_Face(cjk);if(latin)FT_Done_Face(latin);if(ft)FT_Done_FreeType(ft);}
- const Glyph&glyph(uint32_t cp,float size,int weight=400,bool modern=true){const auto size64=unsigned(std::round(size*64));uint64_t key=(modern?(uint64_t(1)<<63):0)|(uint64_t(weight)<<48)|(uint64_t(size64)<<32)|cp;auto it=glyphs.find(key);if(it!=glyphs.end())return it->second;
+ const Glyph&glyph(uint32_t cp,float size,int weight=400,bool modern=true,unsigned phase=0){const auto size64=unsigned(std::round(size*64));uint64_t key=(modern?(uint64_t(1)<<63):0)|(uint64_t(weight)<<48)|(uint64_t(phase)<<45)|(uint64_t(size64)<<32)|cp;auto it=glyphs.find(key);if(it!=glyphs.end())return it->second;
   if(glyphs.size()>4096)glyphs.clear();FT_Face face=modern&&unified&&FT_Get_Char_Index(unified,cp)?unified:(FT_Get_Char_Index(latin,cp)?latin:cjk);
   if(face==unified&&!coordinates.empty()&&currentWeight!=weight){coordinates[weightAxis]=std::clamp(FT_Fixed(weight*65536),minWeight,maxWeight);FT_Set_Var_Design_Coordinates(face,FT_UInt(coordinates.size()),coordinates.data());currentWeight=weight;}
   FT_Set_Char_Size(face,0,FT_F26Dot6(size64),72,72);Glyph g;
-  // Modern UI: preserve horizontal outlines, hint vertically, use grayscale coverage.
-  // Classic retains its prior grid fitting for users who prefer that appearance.
-  const auto hint=FT_LOAD_NO_BITMAP|(modern?FT_LOAD_TARGET_LIGHT:(isCjk(cp)?(FT_LOAD_FORCE_AUTOHINT|FT_LOAD_TARGET_NORMAL):FT_LOAD_TARGET_NORMAL));
+  FT_Vector delta{FT_Pos(phase)*16,0};FT_Set_Transform(face,nullptr,phase?&delta:nullptr);
+  // Tiny CJK strokes need fitting on both axes. Light hinting plus fractional
+  // origins spreads equal stems over different pixel columns at these sizes.
+  const bool fittedCjk=isCjk(cp)&&(!modern||size<=14.f);
+  const auto hint=FT_LOAD_NO_BITMAP|(fittedCjk?(FT_LOAD_FORCE_AUTOHINT|FT_LOAD_TARGET_NORMAL):(modern?FT_LOAD_TARGET_LIGHT:FT_LOAD_TARGET_NORMAL));
   if(!FT_Load_Char(face,cp,hint)){
-   if(face!=unified&&weight>400&&face->glyph->format==FT_GLYPH_FORMAT_OUTLINE){
-    const FT_Pos grade=FT_Pos((weight-400)*64/400);
-    FT_Outline_EmboldenXY(&face->glyph->outline,grade,grade);
+   auto* slot = face->glyph;
+   g.advance = modern ? float(slot->linearHoriAdvance) / 65536.f : float(slot->advance.x) / 64.f;
+   bool loaded = true;
+   if (modern && fittedCjk && size64 % 64 != 0) {
+    // Fit the outline at an integer pixel size, keeping the exact layout advance.
+    const auto pixelSize = FT_F26Dot6((size64 + 32) / 64 * 64);
+    loaded = !FT_Set_Char_Size(face, 0, pixelSize, 72, 72) && !FT_Load_Char(face, cp, hint);
    }
-   FT_Render_Glyph(face->glyph,FT_RENDER_MODE_NORMAL);auto s=face->glyph;g.left=s->bitmap_left;g.top=s->bitmap_top;g.advance=modern?float(s->advance.x+s->lsb_delta-s->rsb_delta)/64.f:float(s->advance.x)/64.f;g.w=s->bitmap.width;g.h=s->bitmap.rows;g.mask.resize(g.w*g.h);for(int y=0;y<g.h;y++)std::copy_n(s->bitmap.buffer+y*s->bitmap.pitch,g.w,g.mask.data()+y*g.w);}
+   if (loaded && face != unified && weight > 400 && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+    const FT_Pos grade = FT_Pos((weight - 400) * 64 / 400);
+    FT_Outline_EmboldenXY(&slot->outline, grade, grade);
+   }
+   auto* s = slot;
+   if(loaded&&!FT_Render_Glyph(s,FT_RENDER_MODE_NORMAL)){
+    g.left=s->bitmap_left;
+    g.top=s->bitmap_top;
+    g.w=s->bitmap.width;
+    g.h=s->bitmap.rows;
+    if(g.w>0&&g.h>0){
+     g.mask.resize(g.w*g.h);
+     for(int y=0;y<g.h;y++)std::copy_n(s->bitmap.buffer+y*s->bitmap.pitch,g.w,g.mask.data()+y*g.w);
+    }
+   }
+  }
   return glyphs.emplace(key,std::move(g)).first->second;
  }
  // Layout and painting share this exact glyph cache, font fallback and hinting.
@@ -100,28 +161,67 @@ struct CanvasScene::State{
  void copy(SDL_Texture*t,const SDL_Rect*,const SDL_Rect*box){SDL_FRect dst{float(box->x),float(box->y),float(box->w),float(box->h)};copyF(t,nullptr,&dst);}
  void text(const J&j,SDL_FRect box){
   const Uint8 opacity=Uint8(255*std::clamp(j.getNumber("opacity",1),0.0,1.0));
-  const int tw=std::max(1,int(std::ceil(box.w))),th=std::max(1,int(std::ceil(box.h)));
+  const bool modern=j.getString("font","modern")!="classic";
+  const int origin=int(std::floor(box.x));
+  const float offset=modern?std::round((box.x-origin)*4)/4.f:0.f;
+  const int tw=std::max(1,int(std::ceil(box.w+offset))),th=std::max(1,int(std::ceil(box.h)));
   const SDL_Rect target{int(std::floor(box.x)),int(std::floor(box.y)),tw,th};
   if(size_t(tw)*th>1048576)return;
   const int weight=std::clamp(int(j.getNumber("weight",400)),400,600);
-  const bool modern=j.getString("font","modern")!="classic";
-  auto key=std::string(modern?"modern|":"classic|")+std::to_string(weight)+"|"+j.getString("text")+"|"+std::to_string(tw)+","+std::to_string(th)+","+std::to_string(j.getNumber("size",16))+","+std::to_string(j.getNumber("lineHeight",0))+j.getString("color")+j.getString("align")+j.getString("valign")+(j.getBool("wrap")?"w":"s");
+  const float available=tw-offset;
+  const bool fixedBaseline=j.getBool("fixedBaseline");
+  auto key=std::string(modern?"modern|":"classic|")+std::to_string(weight)+"|"+j.getString("text")+"|"+std::to_string(tw)+","+std::to_string(th)+","+std::to_string(offset)+","+std::to_string(j.getNumber("size",16))+","+std::to_string(j.getNumber("lineHeight",0))+j.getString("color")+j.getString("align")+j.getString("valign")+(j.getBool("wrap")?"w":"s")+(fixedBaseline?"|baseline":"");
   auto cached=texts.find(key);if(cached!=texts.end()){cached->second.used=++clock;SDL_SetTextureAlphaMod(cached->second.texture,opacity);copy(cached->second.texture,nullptr,&target);return;}
   auto chars=codepoints(j.getString("text").substr(0,16384));
   const float size=std::clamp(float(j.getNumber("size",16)),8.f,64.f);
-  int lineH=std::max(int(std::ceil(size)),int(j.getNumber("lineHeight",size+5)));bool wrap=j.getBool("wrap",false);Color c=parseColor(j,"color");
-  int available=tw;int lines=std::max(1,int(box.h)/lineH);std::vector<std::vector<uint32_t>> rows(1);float used=0;
+  const float requestedLineH=float(j.getNumber("lineHeight",size+5));
+  const float lineH=modern?std::max(size,requestedLineH):std::max(std::ceil(size),std::floor(requestedLineH));bool wrap=j.getBool("wrap",false);Color c=parseColor(j,"color");
+  int lines=std::max(1,int(box.h/lineH));std::vector<std::vector<uint32_t>> rows(1);float used=0;
   for(auto cp:chars){if(cp=='\r')continue;float advance=glyph(cp,size,weight,modern).advance;if(cp=='\n'||used+advance>available){if(!wrap||int(rows.size())>=lines){auto&row=rows.back();while(!row.empty()&&used+glyph(0x2026,size,weight,modern).advance>available){used-=glyph(row.back(),size,weight,modern).advance;row.pop_back();}row.push_back(0x2026);break;}rows.emplace_back();used=0;if(cp=='\n')continue;}rows.back().push_back(cp);used+=advance;}
   SDL_Surface*surface=SDL_CreateRGBSurfaceWithFormat(0,tw,th,32,SDL_PIXELFORMAT_RGBA32);if(!surface)return;SDL_FillRect(surface,nullptr,0);
   int ascent=0,descent=0;
-  for(const auto&row:rows)for(auto cp:row){const auto&g=glyph(cp,size,weight,modern);ascent=std::max(ascent,g.top);descent=std::max(descent,g.h-g.top);}
+  const auto measureInk = [&](uint32_t cp) {
+   const auto& g = glyph(cp, size, weight, modern);
+   ascent = std::max(ascent, g.top);
+   descent = std::max(descent, g.h - g.top);
+  };
+  if (fixedBaseline) {
+   for (const auto cp : {0x56fdu, 0x48u, 0x67u, 0xc9u}) measureInk(cp); // 国, H, g, É
+  } else {
+   for (const auto& row : rows) for (const auto cp : row) measureInk(cp);
+  }
   // Center the visible ink, not an assumed baseline=size. Keep one baseline grid
   // for the entire multiline block so mixed Chinese/Latin rows stay aligned.
-  const int inkHeight=ascent+descent,leading=std::max(0,(lineH-inkHeight)/2);
-  int y=0;if(j.getString("valign")=="center")y=std::max(0,(th-(int(rows.size())-1)*lineH-inkHeight)/2)-leading;
-  for(auto&row:rows){float rowWidth=0;for(auto cp:row)rowWidth+=glyph(cp,size,weight,modern).advance;float x=0;if(j.getString("align")=="center")x+=std::max(0.f,(available-rowWidth)/2);else if(j.getString("align")=="right")x+=std::max(0.f,available-rowWidth);
-   int baseline=y+leading+ascent;
-   for(auto cp:row){const auto&g=glyph(cp,size,weight,modern);for(int dy=0;dy<g.h;dy++)for(int dx=0;dx<g.w;dx++){unsigned a=g.mask[dy*g.w+dx]*unsigned(c.a)/255;int px=int(std::round(x))+g.left+dx,py=baseline-g.top+dy;if(a&&px>=0&&py>=0&&px<tw&&py<th){auto*dst=static_cast<uint8_t*>(surface->pixels)+py*surface->pitch+px*4;dst[0]=c.r;dst[1]=c.g;dst[2]=c.b;dst[3]=uint8_t(a+unsigned(dst[3])*(255-a)/255);}}x+=g.advance;}y+=lineH;
+  const int inkHeight=ascent+descent;const float leading=std::max(0.f,(lineH-inkHeight)/2);
+  float y=leading;if(j.getString("valign")=="center")y=std::max(0.f,(th-(int(rows.size())-1)*lineH-inkHeight)/2);
+  const auto& smallCoverage = smallTextCoverage(c);
+  for(auto&row:rows){float rowWidth=0;for(auto cp:row)rowWidth+=glyph(cp,size,weight,modern).advance;float x=offset;if(j.getString("align")=="center")x+=std::max(0.f,(available-rowWidth)/2);else if(j.getString("align")=="right")x+=std::max(0.f,available-rowWidth);
+   int baseline=(modern?int(std::round(y)):int(y))+ascent;
+   // Fractional mask variants move ink, not advances. The pen stays exact.
+   for (auto cp : row) {
+    const bool smallCjk = modern && size <= 14.f && isCjk(cp);
+    const int q = modern && !smallCjk ? int(std::round(x * 4)) : int(std::round(x)) * 4;
+    const auto& g = glyph(cp, size, weight, modern, unsigned(q % 4));
+    for (int dy = 0; dy < g.h; ++dy) {
+     const int py = baseline - g.top + dy;
+     if (py < 0 || py >= th) continue;
+     auto* rowPixels = static_cast<uint8_t*>(surface->pixels) + py * surface->pitch;
+     for (int dx = 0; dx < g.w; ++dx) {
+      const int px = q / 4 + g.left + dx;
+      if (px < 0 || px >= tw) continue;
+      const auto coverage = g.mask[dy * g.w + dx];
+      const unsigned alpha = (smallCjk ? smallCoverage[coverage] : coverage) * unsigned(c.a) / 255;
+      if (!alpha) continue;
+      auto* dst = rowPixels + px * 4;
+      dst[0] = c.r;
+      dst[1] = c.g;
+      dst[2] = c.b;
+      dst[3] = uint8_t(alpha + unsigned(dst[3]) * (255 - alpha) / 255);
+     }
+    }
+    x += g.advance;
+   }
+   y += lineH;
   }
   auto*texture=gpu.createTexture(painter,surface);SDL_FreeSurface(surface);if(!texture)return;SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);size_t bytes=size_t(tw)*th*4;
   while(!texts.empty()&&(textBytes+bytes>6*1024*1024||texts.size()>=256)){auto oldest=std::min_element(texts.begin(),texts.end(),[](auto&a,auto&b){return a.second.used<b.second.used;});textBytes-=oldest->second.bytes;gpu.destroyTexture(oldest->second.texture);texts.erase(oldest);}
@@ -164,7 +264,14 @@ struct CanvasScene::State{
   auto*surface=SDL_CreateRGBSurfaceWithFormatFrom(small.data(),tw,th,32,tw*4,SDL_PIXELFORMAT_RGBA32);auto*t=surface?gpu.createTexture(painter,surface):nullptr;if(surface)SDL_FreeSurface(surface);if(!t)return nullptr;
   SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);imageBytes+=bytes;return &images.emplace(key,Image{t,tw,th,bytes,++clock}).first->second;
  }
- void glass(const J&j,SDL_FRect box){
+ void glass(const J&j,SDL_FRect box,bool fullBlur=false){
+  const float strength=std::clamp(float(j.getNumber("strength",0)),0.f,16.f);
+  const double opacity=std::clamp(j.getNumber("opacity",1),0.0,1.0);
+  if(fullBlur&&(strength<=0||opacity<=0))return;
+  if(fullBlur&&gpu.frameActive()){
+   gpu.shape(box,0,0,0,0,0,lflgpu::Blur,strength,float(opacity));
+   return;
+  }
   if(gpu.frameActive()){auto c=parseColor(j,"color","#202020dd");gpu.shape(box,float(j.getNumber("radius",14)),c.r/255.f,c.g/255.f,c.b/255.f,c.a/255.f,lflgpu::Glass,float(j.getNumber("refraction",0)),float(j.getNumber("opacity",1)));return;}
 
   int outputW=0,outputH=0;SDL_GetRendererOutputSize(painter,&outputW,&outputH);
@@ -174,10 +281,29 @@ struct CanvasScene::State{
   std::vector<uint32_t> pixels(size_t(w)*h);if(SDL_RenderReadPixels(painter,&area,SDL_PIXELFORMAT_ARGB8888,pixels.data(),w*4))return;
   std::vector<std::array<int,3>> low(size_t(dw)*dh),tmp(low.size()),blur(low.size());
   for(int y=0;y<dh;y++)for(int x=0;x<dw;x++){int n=0;auto&v=low[y*dw+x];for(int yy=y*4;yy<std::min(h,y*4+4);yy++)for(int xx=x*4;xx<std::min(w,x*4+4);xx++){auto p=pixels[yy*w+xx];v[0]+=(p>>16)&255;v[1]+=(p>>8)&255;v[2]+=p&255;n++;}for(auto&c:v)c/=n;}
-  for(int y=0;y<dh;y++)for(int x=0;x<dw;x++)for(int c=0;c<3;c++){int sum=0;for(int k=-2;k<=2;k++)sum+=low[y*dw+std::clamp(x+k,0,dw-1)][c];tmp[y*dw+x][c]=sum/5;}
-  for(int y=0;y<dh;y++)for(int x=0;x<dw;x++)for(int c=0;c<3;c++){int sum=0;for(int k=-2;k<=2;k++)sum+=tmp[std::clamp(y+k,0,dh-1)*dw+x][c];blur[y*dw+x][c]=sum/5;}
-  Color tint=parseColor(j,"color","#202020dd");float radius=std::clamp(float(j.getNumber("radius",14)),0.f,std::min(w,h)/2.f);
-  const float lens=std::clamp(float(j.getNumber("refraction",0)),0.f,8.f);
+  const float spacing=fullBlur?strength/8.f:1.f;
+  // Interpolate taps between low-resolution pixels to avoid jumps as blur increases.
+  auto pass=[&](const auto& input,auto& result,bool horizontal){
+   const int stride=horizontal?1:dw, limit=horizontal?dw:dh;
+   for(int k=-2;k<=2;k++){
+    const float delta=k*spacing;
+    const int whole=int(std::floor(delta));
+    const float fraction=delta-whole;
+    for(int y=0;y<dh;y++)for(int x=0;x<dw;x++){
+     const int pos=horizontal?x:y;
+     const int base=horizontal?y*dw:x;
+     const auto& lo=input[base+std::clamp(pos+whole,0,limit-1)*stride];
+     const auto& hi=input[base+std::clamp(pos+whole+1,0,limit-1)*stride];
+     auto& dst=result[y*dw+x];
+     for(int c=0;c<3;c++)dst[c]+=int((lo[c]+(hi[c]-lo[c])*fraction)*256.f);
+    }
+   }
+   for(auto& pixel:result)for(int& channel:pixel)channel/=1280;
+  };
+  pass(low,tmp,true);pass(tmp,blur,false);
+  Color tint=fullBlur?Color{0,0,0,0}:parseColor(j,"color","#202020dd");
+  const float radius=fullBlur?0.f:std::clamp(float(j.getNumber("radius",14)),0.f,std::min(w,h)/2.f);
+  const float lens=fullBlur?0.f:std::clamp(float(j.getNumber("refraction",0)),0.f,8.f);
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){
    const float edge=float(std::min({x,y,w-1-x,h-1-y}));
    const float influence=std::max(0.f,1.f-edge/12.f),bend=lens*influence*influence;
@@ -186,7 +312,7 @@ struct CanvasScene::State{
    for(int c=0;c<3;c++){float top=blur[iy*dw+ix][c]*(1-dx)+blur[iy*dw+std::min(ix+1,dw-1)][c]*dx;float bottom=blur[std::min(iy+1,dh-1)*dw+ix][c]*(1-dx)+blur[std::min(iy+1,dh-1)*dw+std::min(ix+1,dw-1)][c]*dx;int base=int(top*(1-dy)+bottom*dy);int tc=c==0?tint.r:c==1?tint.g:tint.b;out[c]=(base*(255-tint.a)+tc*tint.a)/255;}
    float qx=std::max(std::max(radius-x-.5f,x+.5f-(w-radius)),0.f),qy=std::max(std::max(radius-y-.5f,y+.5f-(h-radius)),0.f);
    float distance=(qx>0||qy>0)?std::sqrt(qx*qx+qy*qy)-radius:std::max(std::max(-x-.5f,x+.5f-w),std::max(-y-.5f,y+.5f-h));
-   int alpha=int(255*std::clamp(.5f-distance,0.f,1.f)*std::clamp(j.getNumber("opacity",1),0.0,1.0));if(distance> -1.3f)for(auto&c:out)c=std::min(255,c+9);
+   int alpha=int(255*std::clamp(.5f-distance,0.f,1.f)*opacity);if(!fullBlur&&distance> -1.3f)for(auto&c:out)c=std::min(255,c+9);
    pixels[y*w+x]=(uint32_t(alpha)<<24)|(out[0]<<16)|(out[1]<<8)|out[2];
   }
   auto*surface=SDL_CreateRGBSurfaceWithFormatFrom(pixels.data(),w,h,32,w*4,SDL_PIXELFORMAT_ARGB8888);auto*t=surface?gpu.createTexture(painter,surface):nullptr;if(surface)SDL_FreeSurface(surface);if(!t)return;
@@ -215,7 +341,7 @@ struct CanvasScene::State{
    else if(kind=="videoHole"){if(gpu.frameActive()){gpu.shape(box,0,0,0,0,0,lflgpu::Hole);continue;}SDL_SetRenderDrawBlendMode(painter,SDL_BLENDMODE_NONE);SDL_SetRenderDrawColor(painter,0,0,0,0);SDL_RenderFillRectF(painter,&box);SDL_SetRenderDrawBlendMode(painter,SDL_BLENDMODE_BLEND);}
    else if(kind=="text")text(j,box);
    else if(kind=="svg")vector(j,box);
-   else if(kind=="glass")glass(j,box);
+   else if(kind=="glass"||kind=="blur")glass(j,box,kind=="blur");
    else if(kind=="image"){
     const auto path=j.getString("path");
     if(!gpu.frameActive()&&path.rfind("task://navigation?",0)==0){auto shot=taskShots.find("navigation");if(shot!=taskShots.end()&&gpu.draw(painter,shot->second.pixels,shot->second.w,shot->second.h,shot->second.used,box,float(j.getNumber("radius")),float(j.getNumber("opacity",1))))continue;}

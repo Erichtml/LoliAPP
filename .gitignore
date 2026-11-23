@@ -9,5 +9,3 @@ ui/.falcon_tmp/
 ui/libs/
 ui/assets/runtime/
 ui/*.amr
-
-ui/node_modules

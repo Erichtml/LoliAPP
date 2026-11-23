@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {Scene} from '../ui/src/framework/scene.js';
-import {SceneMotion} from '../ui/src/framework/motion.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {SceneMotion} from '../ui/src/system/motion.js';
 function scene(key){const s=new Scene(936,280);s.rect(0,0,936,280,'#151515');s.hit(0,0,50,50,'base');s.group('overlay',key,()=>{if(key){s.hit(0,0,936,280,'noop');s.rect(100,20,720,240,'#252525',16);s.button(key,120,80,160,36,'action');}});return s;}
 const m=new SceneMotion();m.compose(scene(''),0);assert.equal(m.active,false);
 let s=m.compose(scene('A'),20);assert.equal(m.active,true);assert.equal(s.at(10,10).action,'noop');

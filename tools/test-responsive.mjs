@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {setTextMetricsProvider} from '../ui/src/framework/text-layout.js';
-import {Scene} from '../ui/src/framework/scene.js';
-import {LoliModel} from '../ui/src/loli/model.js';
-import {loliScene} from '../ui/src/loli/view.js';
+import {setTextMetricsProvider} from '../ui/src/components/text-layout.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {portraitKeyboardOverlay} from '../ui/src/components/keyboard-view.js';
+import {gestureBar} from '../ui/src/components/shell/tasks-view.js';
+import {LoliModel} from '../ui/src/system/model.js';
+import {loliScene} from '../ui/src/components/shell/view.js';
 const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
 let started,configReads=0;let config={width:936,height:280};
-const page=new Function('OriginalQQ','setTextMetricsProvider','Frame',source)({},setTextMetricsProvider, {start(w,h){started=[w,h];},displayConfig(){configReads++;return config;}});
+const page=new Function('OriginalQQ','setTextMetricsProvider','display',source)({},setTextMetricsProvider, {textMetrics(){return null;},start(w,h){started=[w,h];},config(){configReads++;return config;}});
 assert.deepEqual([page.data().canvasWidth,page.data().canvasHeight],[936,280],'Canvas must be created at cfg size, never host default 300px');configReads=0;
 const cfgView={...page.methods,canvasWidth:0,canvasHeight:0,cancelLongPress(){}};
 assert.equal(cfgView.syncCanvasSize(),true);assert.equal(cfgView.canvasWidth,936);assert.equal(cfgView.canvasHeight,280);
@@ -51,4 +53,37 @@ for(const [w,h] of [[936,280],[960,280],[960,300],[854,240],[1280,400],[966,260]
 }
 const s=new Scene(936,280);s.withClip([10,10,100,50],()=>s.text('中文 ABC +',10,10,100,50,16));const before=s.serialize();const fitted=JSON.parse(s.serialize(966,260));assert.equal(s.serialize(),before,'resizing must not mutate animation source');assert.equal(s.viewport(966,260).scale,260/280);assert.ok(fitted.every(c=>c.w>=0&&c.h>=0));
 const icons=new Scene(936,280);icons.image('asset://desktop/qq2.png',40,40,48,48,12);icons.icon('settings',100,40,48);const scaledIcons=JSON.parse(icons.serialize(966,260));assert.equal(scaledIcons[0].w,scaledIcons[0].h,'bitmap app icons stay square');assert.equal(scaledIcons[0].w,scaledIcons[1].w,'bitmap and SVG use the same icon scale');
+m.unlocked=true;m.page='calculator';m.orientation='portrait';
+const calculator=loliScene({_loli:m});assert.equal(calculator.portrait,true);
+const keys=calculator.hits.filter(h=>h.action==='loliCalc');
+assert.equal(keys.length,m.keyRows().flat().length+1);
+for(const h of keys)assert.equal(calculator.at(h.x+h.w/2,h.y+h.h/2),h);
+assert.ok(keys.every(h=>h.x>=0&&h.y>=0&&h.x+h.w<=calculator.w&&h.y+h.h<=calculator.h));
 m.destroy();console.log('PASS responsive geometry, square icons, touch mapping, invalid sizes and unchanged scene source');
+
+// The screen dimensions come from cfg.json in physical orientation. Exercise
+// portrait layout and actual incoming touch coordinates together.
+m.orientation='portrait';m.unlocked=true;m.page='desktop';
+for(const [width,height] of [[936,280],[966,260],[960,266],[940,274]]){
+ v.canvasWidth=width;v.canvasHeight=height;
+ const desktop=loliScene({_loli:m,chatList:[]});gestureBar(desktop);
+ const keyboard=portraitKeyboardOverlay({layout:'en',portrait:true,text:'draft'},desktop);
+ for(const scene of [desktop,keyboard]){
+  const commands=JSON.parse(scene.serialize(height,width));
+  assert.ok(commands.some(c=>c.kind==='rect'&&c.x===0&&c.y===0&&c.w===height&&c.h===width),'portrait background fills every edge');
+  assert.ok(commands.every((c,i)=>!(c.kind==='svg'&&scene.commands[i].w===scene.commands[i].h)||c.w===c.h),'portrait icons keep square pixels');
+  const viewport=scene.viewport(height,width);
+  v._scene=scene;
+  for(const hit of scene.hits){
+   const x=hit.x+hit.w/2,y=hit.y+hit.h/2;
+   const point=v.point({changedTouches:[{pageX:y*viewport.scaleY,pageY:height-x*viewport.scaleX}]});
+   assert.equal(scene.at(point.x,point.y),scene.at(x,y),'rotated touch matches drawing');
+  }
+  const bottom=v.point({changedTouches:[{pageX:width-1,pageY:height/2}]});
+  const top=v.point({changedTouches:[{pageX:0,pageY:height/2}]});
+  assert.ok(bottom.y>scene.h-3);assert.equal(top.y,0);
+ }
+ const panel=JSON.parse(keyboard.serialize(height,width)).find(c=>c.kind==='rect'&&c.w===height&&c.y>0&&c.y+c.h===width);
+ assert.ok(panel&&panel.y>=width*.61&&panel.y<=width*.65,'keyboard panel docks at the physical bottom');
+}
+console.log('PASS nearby portrait sizes fill the screen with touch, keyboard and navigation aligned');

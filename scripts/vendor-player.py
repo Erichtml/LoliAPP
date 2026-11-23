@@ -1,8 +1,8 @@
 from pathlib import Path
 import re,shutil
 src=Path('/tmp/coding/LoliAPP/ui/src/pages/tools/video.vue');s=src.read_text()
-s=s.replace("from '@/res/", "from '../ports/original/res/")
-s=s.replace("<script>","<script>\nimport {Frame} from 'framelab';\nimport {setTimeout,clearTimeout,setInterval,clearInterval} from '../qq/res/runtime-timers';")
+s=s.replace("from '@/res/", "from '../applications/legacy/original/res/")
+s=s.replace("<script>","<script>\nimport {Frame} from '../compat/falcon/native-frame';\nimport {setTimeout,clearTimeout,setInterval,clearInterval} from '../compat/falcon/runtime-timers';")
 s=s.replace("require('bridge')","globalThis.__frameLabAppsBridge")
 for name in re.findall(r"require\('([^']+\.png)'\)",s):
  origin=Path('/tmp/coding/LoliAPP/ui')/name;dest=Path('ui/src/res/player')/Path(name).name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(origin,dest);s=s.replace("require('"+name+"')","require('../res/player/"+dest.name+"')")

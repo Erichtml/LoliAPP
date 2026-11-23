@@ -154,12 +154,12 @@
 </template>
 
 <script>
-import {lifecycle} from '../lifecycle';
-import {Frame} from 'framelab';
-import {setTimeout,clearTimeout,setInterval,clearInterval} from '../qq/res/runtime-timers';
-import { isCvi } from '../ports/original/res/version.js';
-import { createBiliMemberAccess } from '../ports/original/res/bili-membership.js';
-import { BILI_API_URL, MEMBER_STATUS_URL, getSugarCookie, lmRequest, lmStreamToLegacy, lmV2Has, probeLmV2, wrapSugarFetch } from '../ports/original/res/base.js';
+import {lifecycle} from '../system/lifecycle';
+import {Frame} from '../compat/falcon/native-frame';
+import {setTimeout,clearTimeout,setInterval,clearInterval} from '../compat/falcon/runtime-timers';
+import { isCvi } from '../applications/legacy/original/res/version.js';
+import { createBiliMemberAccess } from '../applications/legacy/original/res/bili-membership.js';
+import { BILI_API_URL, MEMBER_STATUS_URL, getSugarCookie, lmRequest, lmStreamToLegacy, lmV2Has, probeLmV2, wrapSugarFetch } from '../applications/legacy/original/res/base.js';
 
 // ★ 视频双指缩放（自 LoliAPP v2.0.31 混合版移植：dst=∩屏幕跟手长大+越屏部分裁源）：
 //   全部状态走非响应式 _vz*——视频面在 native KMS 层，缩放经 player.setRect/setCrop
@@ -1936,8 +1936,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     getBiliApiBase() {
-      if (BILI_API_URL) return BILI_API_URL;
-      return 'https://api.loliyc.com';
+      return BILI_API_URL;
     },
 
     bridgeFetchText(r) {

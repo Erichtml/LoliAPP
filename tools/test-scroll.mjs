@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {stepScroll} from '../ui/src/framework/scroll.js';
+import {stepScroll} from '../ui/src/components/scroll.js';
 assert.equal(stepScroll(10,-2,32,500).offset,0);
 assert.equal(stepScroll(490,2,32,500).velocity,0);
 assert.equal(stepScroll(100,1,30000,500).offset,132);

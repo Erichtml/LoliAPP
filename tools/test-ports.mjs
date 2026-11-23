@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {createController} from '../ui/src/ports/controller.js';
-import {AppPages} from '../ui/src/ports/manager.js';
-import {portScene} from '../ui/src/ports/view.js';
-import {LoliModel} from '../ui/src/loli/model.js';
+import {createController} from '../ui/src/system/controller.js';
+import {AppPages} from '../ui/src/applications/legacy/manager.js';
+import {portScene} from '../ui/src/applications/legacy/view.js';
+import {LoliModel} from '../ui/src/system/model.js';
 let changes=0;
 const c=createController({data:()=>({n:1}),methods:{inc(){this.n++;}},computed:{double(){return this.n*2;}},watch:{n(){this.seen=this.n;}}},{},()=>changes++);c.inc();assert.equal(c.double,4);assert.equal(c.seen,2);assert.ok(changes>0);c.$destroy();
 const db=new Map();const store={read:k=>db.get(k),write:(k,v)=>db.set(k,v),keys:()=>[]};

@@ -1,0 +1,130 @@
+{
+  "source": "user-owned LoliQQ/jsapi/src snapshot",
+  "date": "2026-11-20",
+  "originalFiles": [
+    {
+      "path": "AppCore/CoreBridge.cpp",
+      "sha256": "d78b676f9b26c4780091a315e9a7d35befcd5226282ec202e5e97467472e94a5"
+    },
+    {
+      "path": "AppCore/CoreBridge.h",
+      "sha256": "63450ec2958bc832bec00a5e423771721780ac4e56b16b86762a1d4ce424a7c4"
+    },
+    {
+      "path": "AppCore/CoreLogic.h",
+      "sha256": "27c2eb3aef889bbe065938a79dface817c1ef977b4e8e703ac019d455533853c"
+    },
+    {
+      "path": "AppCore/Faces.inc",
+      "sha256": "1308dc1f0dcdb7012707ac6f4d6813bc1561a9ff036989b553d8ca1a061594e4"
+    },
+    {
+      "path": "AppCore/Json.h",
+      "sha256": "b56bde92fb3df1024a4ddaf4a53859b121ff02429588c01b12b1320592767f2a"
+    },
+    {
+      "path": "AppCore/JsonUtil.h",
+      "sha256": "bc4e26a55cd527989497db6657870fced6b52ac5dee405ddb54865935963c467"
+    },
+    {
+      "path": "Camera/Camera.cpp",
+      "sha256": "d0e705fa3ee8cc64fa8fa1fd85300cb4b9310c01a446ec28711d4ddd69a80284"
+    },
+    {
+      "path": "Camera/Camera.h",
+      "sha256": "6304bd494b2e5711ae2cfae8e2e3adf5fd89fd56871dcb38e21b601da288014a"
+    },
+    {
+      "path": "Chaty/Chaty.cpp",
+      "sha256": "23cd70f110291c912a23892d420d23ea90d53d7cc40d68a9a518c5310e857354"
+    },
+    {
+      "path": "Chaty/Chaty.h",
+      "sha256": "57c0bd93049668dc76006dcd1510bbaca1411c1c48eced7e15fb8bd6c0fd62f8"
+    },
+    {
+      "path": "Chaty/ChatyJson.h",
+      "sha256": "ec2ae0e14e719994851933383792d7770cfd19cde6bcdbc5348beafe23b979ce"
+    },
+    {
+      "path": "Datas/Datas.cpp",
+      "sha256": "823bd2abde216b72ba7d0202a4fc6a8e0078fd08946f78b0381dfdec2b8f5055"
+    },
+    {
+      "path": "Datas/Datas.h",
+      "sha256": "d3756e45050e1a843ea18ce113f95ab1c0c001c44c74a75850e3fc23668b34fb"
+    },
+    {
+      "path": "Fetch/Fetch.cpp",
+      "sha256": "f908ba22aecab461600af4ca827bd0706eafc14c24ad590a43efcdd6c660913b"
+    },
+    {
+      "path": "Fetch/Fetch.hpp",
+      "sha256": "7db1bc335f2a7cdf3b67e184e276db67fe65baff3988c1ad13bd8c1982cc16d1"
+    },
+    {
+      "path": "Files/Files.cpp",
+      "sha256": "e34934f39d4a7dd53606cfc5514216c59e326607021a61e1ffa071b1bd9f9b0d"
+    },
+    {
+      "path": "Files/Files.h",
+      "sha256": "e939f8edcc75dd361c8d5d27e2215c691935a746fb23dc2e68385c779cb84811"
+    },
+    {
+      "path": "HttpServer/HttpServer.cpp",
+      "sha256": "00a65ddc1116c3d2234344b2aa8325878b42e05250a15e90bada55a63d57f3a5"
+    },
+    {
+      "path": "HttpServer/HttpServer.h",
+      "sha256": "640eecc85ad338a3259eb0d82e880e6d0b3b1398ada93c8e8cc0125f52e8f368"
+    },
+    {
+      "path": "McFast/McFast.cpp",
+      "sha256": "0aeadc0bd33f35639b742ad5d74b65e543b483d81ae8366576df503f85b31c54"
+    },
+    {
+      "path": "McFast/McFast.h",
+      "sha256": "270435a59717d1fcfa6220deab5a39f3c0516a8d64d6676bb5785b7315cf872b"
+    },
+    {
+      "path": "Shell/Shell.cpp",
+      "sha256": "7f3d3bdb6fb27f25aca34bd2520a795ecdfda9971473ac1fd66cbe501bc89f3d"
+    },
+    {
+      "path": "Shell/Shell.h",
+      "sha256": "504af0ef663fbd78fb44edc82cb787c82a13d3358b94be051235fb621c9aeb9a"
+    },
+    {
+      "path": "Spell/DictData.h",
+      "sha256": "3c0f1fa5ff6e3bcbf47f72a498d1a23226eeaf2b5ed39f596fc02cf2c3b03a66"
+    },
+    {
+      "path": "Spell/RimeResources.cpp",
+      "sha256": "9f0cdd08f3cbf7b5bb950f91bffe40eaade85c3123d6b1518c7d441cc0d37a17"
+    },
+    {
+      "path": "Spell/RimeResources.h",
+      "sha256": "430e29e901fdd955c955066fb77c69374bd7e8963839aebab7a1bcb73d938a32"
+    },
+    {
+      "path": "Spell/Spell.cpp",
+      "sha256": "3d8e76eaec0ae1537fe0717398f299dc954526165c6d9fa10e99f37d0ded8663"
+    },
+    {
+      "path": "Spell/Spell.h",
+      "sha256": "0ee11793ccc9a2bbce08611abc22f7b8d45dcc6bbbabb2ba5a32fb585692606e"
+    },
+    {
+      "path": "Video/Video.cpp",
+      "sha256": "9bc17af3f6f4acfb81546366a8be65b5430407cb867705b8cfa43835475c3868"
+    },
+    {
+      "path": "Video/Video.h",
+      "sha256": "34630f4517eb2e78c538f8f1809f7f50b94bd064d20fce3ab6e944c4e12d1dd3"
+    },
+    {
+      "path": "bridge.cpp",
+      "sha256": "caa9a4558cda0a965112f0375480f8d1cfb8d7fa87d33868ea7478d8595308f8"
+    }
+  ]
+}

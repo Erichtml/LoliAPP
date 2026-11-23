@@ -14,8 +14,21 @@ def atomic(path,data):
         os.chmod(name,0o644);os.replace(name,path)
     finally:
         if os.path.exists(name):os.unlink(name)
+def validate_device_report(report,release):
+    if not isinstance(report,dict) or any(report.get(key)!=release[key] for key in ('version','sha256')):
+        raise ValueError('Device report must match this exact package')
+    devices=report.get('devices')
+    checks=('upgrade','entryVisible','calculatorFirstFrame','desktopFirstFrame')
+    if not isinstance(devices,list) or not devices or any(not isinstance(row,dict) or not isinstance(row.get('device'),str) or not row['device'].strip() or type(row.get('width')) is not int or type(row.get('height')) is not int or any(row.get(key) is not True for key in checks) for row in devices):
+        raise ValueError('Every device must pass upgrade, launcher entry, calculator and desktop checks')
+    if not {(936,280),(966,260)}.issubset({(row['width'],row['height']) for row in devices}):
+        raise ValueError('Device report must include both 936x280 and 966x260 configurations')
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('package',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('package',type=Path)
+    gate=parser.add_mutually_exclusive_group(required=True)
+    gate.add_argument('--device-report',type=Path)
+    gate.add_argument('--preview',action='store_true',help='Publish an explicitly authorized 3.0 preview without claiming hardware acceptance')
+    parser.add_argument('--verify-only',action='store_true');args=parser.parse_args()
     data=args.package.read_bytes()
     with zipfile.ZipFile(args.package) as z:
         assert z.testzip() is None,'Corrupt archive'
@@ -29,6 +42,13 @@ def main():
             assert z.read(name).startswith(b'\x7fELF'),name
     filename=APPID+'.'+version.replace('.','_')+'.amr';assert args.package.name==filename
     release={'appid':APPID,'version':version,'url':BASE+filename,'size':len(data),'sha256':hashlib.sha256(data).hexdigest()}
+    if args.preview:
+        release.update(channel='preview',hardwareVerified=False)
+    else:
+        try:validate_device_report(json.loads(args.device_report.read_text()),release)
+        except (ValueError,OSError) as error:parser.error(str(error))
+    if args.verify_only:
+        print(json.dumps(release,ensure_ascii=False,indent=2));return
     ROOT.mkdir(parents=True,exist_ok=True)
     with open('/tmp/lfl-public-release.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)

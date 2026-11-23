@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {LocalClipboard} from '../ui/src/system/services/clipboard.js';
+import {LocalPicker} from '../ui/src/system/services/picker.js';
+import {AppServices} from '../ui/src/system/services/app-services.js';
+import {isolateQQBridge} from '../ui/src/applications/qq/isolation.js';
+import {featureBridge} from '../ui/src/compat/x7/feature-bridge.js';
+import {registerHostBridge,registerLocalServices,registerLocalKeyboard,openHostGallery,openHostTool,openHostKeyboard,copyHostText} from '../ui/src/system/services/loli-host.js';
+const disk=new Map([['sys_login_session',{cookie:'old'}],['legacy_config',{secret:'old'}]]),reads=[];
+const db={read:k=>(reads.push(k),disk.get(k)),write:(k,v)=>disk.set(k,v),keys:()=>[...disk.keys()]};
+const own=isolateQQBridge({Datas:db});assert.equal(own.Datas.read('legacy_config'),null);assert.ok(!reads.includes('legacy_config'));assert.equal(own.Datas.read('sys_login_session'),null);assert.ok(!reads.includes('sys_login_session'));
+assert.equal(featureBridge({Dbase:db},'test',{},()=>null).Dbase.read('legacy_config'),null);
+const cb=new LocalClipboard(own.Datas);assert.equal(cb.write('本地复制'),true);assert.deepEqual(cb.read(),['本地复制']);assert.equal(cb.write(''),false);assert.equal(new LocalClipboard({read(){throw Error();},write(){throw Error();}}).write('x'),false);
+const folder={name:'Pictures',isDir:true},img={name:'test.jpg',sizeBytes:18,size:'18 B'},doc={name:'note.txt',sizeBytes:12};let deleted=false,network=0;
+const bridge={Dbase:own.Datas,QQCore:{invoke:()=>1},Files:{listFiles:path=>path==='/userdisk'?[folder,doc,{name:'../escape'},{name:'.hidden.jpg'}]:deleted?[]:[img,doc]},Fetch:{fetch(){network++;throw Error('Host RPC forbidden');}}};
+let outcome;const p=new LocalPicker(bridge,'image',v=>outcome=v,()=>{},true);assert.deepEqual(p.rows,[folder]);p.load('/etc');assert.equal(p.path,'/userdisk');await p.choose(folder);assert.equal(p.path,'/userdisk/Pictures');assert.deepEqual(p.rows,[img]);p.scene();deleted=true;await p.choose(img);assert.equal(outcome,undefined);assert.match(p.error,/变化/);p.back();p.back();assert.equal(outcome.status,'cancelled');assert.equal(p.closed,true);
+const host={_workspace:'qq',_loli:{session:{cookie:'a'},orientation:'landscape'},invalidateCanvas(){},rememberCurrentTask(){},_appPages:{syncVideoCover(){}}};
+for(const key of ['sizeBytes','mtime']){
+ let current={name:'changed.jpg',sizeBytes:18,mtime:100},result;
+ const picker=new LocalPicker({Files:{listFiles:()=>[current]}},'image',v=>result=v,()=>{});
+ const original=picker.rows[0];current={...current,[key]:current[key]+1};await picker.choose(original);
+ assert.equal(result,undefined);assert.match(picker.error,/变化/);assert.equal(picker.closed,false);
+ picker.load('/userdisk');await picker.choose(picker.rows[0]);assert.equal(result.status,'selected');
+}
+const services=new AppServices(host,bridge);registerHostBridge(bridge);registerLocalServices(services);registerLocalKeyboard(async()=> 'local-keyboard');assert.equal(await openHostKeyboard(''),'local-keyboard');assert.equal(await copyHostText('测试'),true);
+deleted=false;const selected=openHostGallery();assert.equal(host._workspace,'picker');const conflict=await services.pick('file');assert.equal(conflict.status,'error');services.picker.load('/userdisk/Pictures');const old=services.picker;await old.choose(old.rows[0]);assert.equal(await selected,'/userdisk/Pictures/test.jpg');assert.equal(host._workspace,'qq');assert.equal(services.pending,null);old.finish({status:'selected',path:'stale'});
+const cancelled=openHostTool('files');host._loli.session={cookie:'b'};await services.picker.choose(services.picker.rows.find(x=>x.name==='note.txt'));assert.equal(await cancelled,null);
+const alive=services.pick('file');services.destroy();assert.equal((await alive).status,'cancelled');assert.equal((await services.pick('file')).status,'error');assert.equal(network,0,'Local services must never contact host');
+registerLocalServices(null);registerLocalKeyboard(null);
+const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8');assert.ok(source.includes("this._workspace==='picker'"));assert.ok(source.includes('this._services.destroy()'));
+console.log('PASS private storage without legacy imports, local clipboard, picker validation, missing files, reentry, cancel, identity changes, teardown and zero host RPC');

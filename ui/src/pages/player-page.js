@@ -1,3 +1,3 @@
 import Component from './player.vue';
-import {frameworkPage} from '../framework/host-page-class';
+import {frameworkPage} from '../compat/falcon/host-page-class';
 export default frameworkPage(Component);

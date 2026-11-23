@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {chatyScene,assistantScene} from '../ui/src/ports/messaging.js';
-import {CanvasKeyboard,keyboardScene} from '../ui/src/ports/keyboard.js';
-import {AppPages,PORTS} from '../ui/src/ports/manager.js';
-import {featureBridge} from '../ui/src/ports/feature-bridge.js';
-import {registerNativeCore,nativeCore} from '../ui/src/ports/ai/res/native-core.js';
+import {chatyScene,assistantScene} from '../ui/src/applications/legacy/messaging.js';
+import {CanvasKeyboard,keyboardScene} from '../ui/src/system/keyboard.js';
+import {AppRegistry} from '../ui/src/system/app-registry.js';
+import {builtinApps} from '../ui/src/applications/catalog.js';
+import {AppPages} from '../ui/src/applications/legacy/manager.js';
+import {featureBridge} from '../ui/src/compat/x7/feature-bridge.js';
+import {registerNativeCore,nativeCore} from '../ui/src/applications/ai/res/native-core.js';
 const dir='out/messaging';mkdirSync(dir,{recursive:true});
 const v={_loli:{orientation:'portrait'},canvasImage:()=>''};
 const chats=Array.from({length:10000},(_,i)=>({id:String(i),name:'学习小组 '+i,lastMsg:'刚刚收到的新消息',unread:i%8,type:'group'}));
@@ -30,9 +32,10 @@ heavy.messages.at(-1).content+='新的流式正文';assistantScene(v,'assis',hea
 // Native wrapper must drain the same transport handle, exactly once.
 let calls=0;registerNativeCore({AICore:{invoke(op,data){if(op==='version')return 1;assert.equal(op,'pollEvents');assert.equal(data.id,'stream1');assert.equal(data.events[0].data,'chunk');return {events:[],finished:false};}}});nativeCore('pollStream',{id:'stream1',handle:{poll(){calls++;return [{type:'data',data:'chunk'}];},isFinished(){return false;}}});assert.equal(calls,1);
 // Feature stores cannot overwrite standalone settings or retain stale login cookies.
-const db=new Map([['rccws_config',{wsUrl:'wss://example.invalid/ws'}]]);const raw={Dbase:{read:k=>db.get(k),write:(k,val)=>db.set(k,val)},Fetch:{},Shell:{}};let session={cookie:'test-cookie'};const isolated=featureBridge(raw,'rccws',{},()=>session);
+const db=new Map([['rccws_config',{wsUrl:'wss://example.invalid/ws'}]]);const raw={Dbase:{read:k=>db.get(k),write:(k,val)=>db.set(k,val)},Fetch:{},Shell:{}};let session={cookie:'test-cookie'};const isolated=featureBridge(raw,'rccws',{},()=>session,{importLegacy:true});
 isolated.Dbase.read('rccws_config').wsUrl='changed';assert.equal(db.get('rccws_config').wsUrl,'wss://example.invalid/ws');isolated.Dbase.write('rccws_config',{x:1});assert.equal(db.get('rccws_config').x,undefined);session=null;assert.equal(isolated.Dbase.read('sys_login_session'),null);
-assert.ok(PORTS.includes('assis')&&PORTS.includes('rccws'));assert.ok(!PORTS.includes('not-installed'));
+const catalog=new AppRegistry(builtinApps);
+assert.ok(catalog.opensInPort('assis')&&catalog.opensInPort('rccws'));assert.ok(!catalog.opensInPort('not-installed'));
 
 // Real controller boot, no network messages or generation are sent by this test.
 let renders=0;const host={_loli:{session:null},_featureCores:{AICore:{invoke:op=>op==='version'?1:[]},CCCore:{invoke:(op,p)=>op==='version'?1:op==='normalize'?p.message:[]}},canvasWidth:936,canvasHeight:280,canvasImage:()=>'',invalidateCanvas(){renders++;},animateCanvas(){},toast(t){this.error=t;},rememberCurrentTask(){}};

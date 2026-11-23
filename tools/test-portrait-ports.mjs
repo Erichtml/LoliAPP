@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {portScene} from '../ui/src/ports/view.js';
-import {tasksScene} from '../ui/src/loli/tasks-view.js';
+import {portScene} from '../ui/src/applications/legacy/view.js';
+import {tasksScene} from '../ui/src/components/shell/tasks-view.js';
 const p={_labOffset:0,_labTab:'hot',tab:'hot',videos:Array.from({length:24},(_,i)=>({title:'视频 '+i,author:'作者',cover:''}))};
 const v={_loli:{orientation:'portrait'},_appPages:{active:'bilibili',get:()=>p,allowed:()=>true},canvasImage:()=>''};
 const dir=new URL('../out/portrait-ports/',import.meta.url);mkdirSync(dir,{recursive:true});

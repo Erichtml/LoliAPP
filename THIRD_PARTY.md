@@ -26,8 +26,14 @@ The development fallback asset `assets/NotoSansSC-UI.ttf` is a static medium-wei
 
 `assets/desktop/` contains the existing PNG app icons copied from the user's original LoliAPP `ui/src/res/desktop/`, at the user's request. They retain the original app branding; no new ownership or license is asserted.
 
+The desktop wallpapers in `assets/wallpapers/` adapt SethByrd's *Starry Night Background* (CC0 on https://opengameart.org/content/starry-night-background). The sky and rooftop layers are composited, cropped for each orientation, and color-graded for desktop text contrast.
+
 ## GPU API declarations
 
 `vendor/gpu/{EGL,GLES2,KHR}` contains Khronos EGL/OpenGL ES API headers. The upstream permissive license notices are retained in each file. GPU drivers are loaded from the device and are not bundled.
 
 AI/CC ports: business scripts and independent C++ parser cores are vendored from the local LoliAI/LoliCC projects. Original applications are not edited. Host UI and native transport remain supplied through the existing framework/HTTP bridge. See scripts/vendor-assistant-ports.py for provenance.
+
+## Project-owned native bridge snapshot
+
+`native-bridge/src/` is an independent snapshot of this user's LoliQQ native bridge, adapted for private database/log/index/Rime paths. Original source hashes and provenance are in `native-bridge/upstream.json`; original projects are not modified. Falcon SDK, curl/sqlite and Rime static dependencies remain external build inputs. Rime data licenses are retained under `rime/licenses/` and `rime/THIRD_PARTY_NOTICES.md`. The bridge is now built from this snapshot rather than copied from another application.

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { qqScene } from '../ui/src/qq/view.js';
-import { isolateQQBridge } from '../ui/src/qq/isolation.js';
+import { qqScene } from '../ui/src/applications/qq/view.js';
+import { isolateQQBridge } from '../ui/src/applications/qq/isolation.js';
 const data={ob_ws_config:{wsUrl:'ws://example.invalid',wsToken:'do-not-disclose'},ob_chat_list:[{id:'1'}]};
 const writes=[];const db={read:k=>data[k],write:(k,v)=>{writes.push(k);data[k]=v;},remove:k=>delete data[k]};
-const facade=isolateQQBridge({Datas:db});const isolated=facade.Datas;assert.notEqual(isolated,db);assert.equal(db.read('ob_ws_config').wsToken,'do-not-disclose');
+const facade=isolateQQBridge({Datas:db},{importLegacy:true});const isolated=facade.Datas;assert.notEqual(isolated,db);assert.equal(db.read('ob_ws_config').wsToken,'do-not-disclose');
 assert.equal(isolated.read('ob_ws_config').wsToken,'do-not-disclose');isolated.write('ob_chat_list',[]);
 assert.deepEqual(data.ob_chat_list,[{id:'1'}]);
 const sourceCopy=isolated.read('another');

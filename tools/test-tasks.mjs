@@ -1,12 +1,13 @@
+import {pauseTransfer} from '../ui/src/applications/qq/mobile-transfer.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {RecentTasks,taskGesture} from '../ui/src/framework/tasks.js';
-import {taskMeta,tasksScene,gestureBar} from '../ui/src/loli/tasks-view.js';
-import {LoliModel,routeFor} from '../ui/src/loli/model.js';
-import {loliScene} from '../ui/src/loli/view.js';
-import {qqScene} from '../ui/src/qq/view.js';
+import {RecentTasks,taskGesture} from '../ui/src/system/tasks.js';
+import {taskMeta,tasksScene,gestureBar} from '../ui/src/components/shell/tasks-view.js';
+import {LoliModel,routeFor} from '../ui/src/system/model.js';
+import {loliScene} from '../ui/src/components/shell/view.js';
+import {qqScene} from '../ui/src/applications/qq/view.js';
 const source=readFileSync(new URL('../ui/src/pages/index.vue',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0].replace(/^import .*;$/gm,'').replace('export default','return');
-const page=new Function('OriginalQQ','Frame','RecentTasks','taskGesture','taskMeta','loliScene','qqScene','setTimeout','clearTimeout','routeFor',source)({}, {stop(){}},RecentTasks,taskGesture,taskMeta,loliScene,qqScene,()=>1,()=>{},routeFor);
+const page=new Function('OriginalQQ','Frame','RecentTasks','taskGesture','taskMeta','loliScene','qqScene','setTimeout','clearTimeout','routeFor','pauseTransfer',source)({}, {stop(){}},RecentTasks,taskGesture,taskMeta,loliScene,qqScene,()=>1,()=>{},routeFor,pauseTransfer);
 const m=new LoliModel(null,async()=>({}),()=>{});
 const v={...page.methods,_loli:m,_tasks:new RecentTasks(),_alive:true,_hidden:false,canvasWidth:936,canvasHeight:280,_workspace:'loli',_motion:{reset(){}},invalidateCanvas(){},animateCanvas(){},disconnectWS(){},toast(t){this.lastToast=t;}};
 const e=(x,y)=>({changedTouches:[{pageX:x,pageY:y}]});
@@ -22,7 +23,7 @@ v._tasks.remember({id:'external:missing',external:true,app:{id:'missing',appid:'
 v._hidden=true;const oldPage=m.page;await v.selectTask('notes');assert.equal(m.page,oldPage,'Hidden page must not switch tasks');v._hidden=false;
 const t=new RecentTasks();for(let i=0;i<20;i++)t.remember({id:String(i),title:'任务'+i,icon:'grid'});assert.equal(t.items.length,10);t.scroll(10000);assert.ok(t.offset>0);t.remove(t.items[0].id);assert.equal(t.items.length,9);t.remember(t.items[0]);assert.equal(t.items.length,9);
 v._tasks=t;v._overview=true;const scene=tasksScene(v);assert.ok(scene.commands.length<2048);const removes=scene.hits.filter(h=>h.action==='taskRemove');assert.ok(removes.every(h=>h.x>=24&&h.x+h.w<=912));assert.ok(removes.length<=4);
-for(const p of ['settings','files','notes','calculator','notifications','media']){m.page=p;const s=loliScene(v);assert.ok(!s.commands.some(c=>c.kind==='rect'&&c.x===0&&c.w===56&&c.h===280),'Old rail survived in '+p);assert.ok(s.hits.some(h=>(h.action==='loliPage'&&h.payload==='desktop')||(p==='files'&&h.action==='storageBack')));}
+for(const p of ['settings','files','calculator','notifications','media']){m.page=p;const s=loliScene(v);assert.ok(!s.commands.some(c=>c.kind==='rect'&&c.x===0&&c.w===56&&c.h===280),'Old rail survived in '+p);assert.ok(s.hits.some(h=>(h.action==='loliPage'&&h.payload==='desktop')||(p==='files'&&h.action==='storageBack')));}
 await v.dispatchLoli('loliLock');assert.equal(v._overview,false);assert.equal(v._tasks.items.length,0);assert.equal(m.unlocked,false);
 // Portrait input is the exact inverse of the native clockwise rotation.
 m.unlocked=true;m.page='desktop';m.orientation='portrait';v._workspace='loli';v._overview=false;

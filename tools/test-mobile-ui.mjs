@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {setTextMetricsProvider} from '../ui/src/framework/text-layout.js';
+import {setTextMetricsProvider} from '../ui/src/components/text-layout.js';
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
-import {mobilePortScene} from '../ui/src/ports/mobile.js';
-import {mobileQQScene} from '../ui/src/qq/mobile.js';
+import {mobilePortScene} from '../ui/src/applications/legacy/mobile.js';
+import {mobileQQScene} from '../ui/src/applications/qq/mobile.js';
 const metricsFile=new URL('../out/text-metrics-16.json',import.meta.url);if(existsSync(metricsFile)){const widths=new Map(JSON.parse(readFileSync(metricsFile)));setTextMetricsProvider(({text})=>[...text].map(ch=>[ch.codePointAt(0),widths.get(ch.codePointAt(0))??16]));}
 const dir=new URL('../out/mobile-ui/',import.meta.url);mkdirSync(dir,{recursive:true});
 const v={_loli:{orientation:'portrait'},_appPages:{allowed:()=>true},canvasImage:()=>''};

@@ -42,8 +42,16 @@ def test(gpu):
    frame([dict(kind='rect',x=0,y=0,w=936,h=280,color='#ff0000')]);request(-3,'navigation')
    frame([dict(kind='rect',x=0,y=0,w=936,h=280,color='#000000'),dict(kind='image',path='task://navigation?3',x=20,y=20,w=896,h=240,radius=20,opacity=1)])
    children=pathlib.Path(f'/proc/{p.pid}/task/{p.pid}/children').read_text().split()
-   assert len(children)==1,children
-   os.kill(int(children[0]),signal.SIGKILL)
+   # Orientation reset can briefly leave a defunct previous helper awaiting reap.
+   live=[]
+   for pid in children:
+    try:
+     status=pathlib.Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()[0]
+    except FileNotFoundError:
+     continue
+    if status not in ('Z','X'):live.append(pid)
+   assert len(live)==1,(children,live)
+   os.kill(int(live[0]),signal.SIGKILL)
    frame([dict(kind='rect',x=0,y=0,w=936,h=280,color='#ff0000')]);request(-3,'navigation')
    raw=frame([dict(kind='rect',x=0,y=0,w=936,h=280,color='#000000'),dict(kind='image',path='task://navigation?3',x=20,y=20,w=896,h=240,radius=20,opacity=.5)])
    assert abs(pixel(raw,200,120)[0]-127)<=3,'Helper failure must draw same frame in CPU fallback'

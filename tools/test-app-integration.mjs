@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {Scene} from '../ui/src/framework/scene.js';
-import {toast} from '../ui/src/framework/feedback.js';
-import {portScene} from '../ui/src/ports/view.js';
-import {AppPages} from '../ui/src/ports/manager.js';
+import {Scene} from '../ui/src/components/scene.js';
+import {toast} from '../ui/src/components/feedback.js';
+import {portScene} from '../ui/src/applications/legacy/view.js';
+import {AppPages} from '../ui/src/applications/legacy/manager.js';
 const dir='out/app-integration';mkdirSync(dir,{recursive:true});
 for(const portrait of [false,true]){
  const scene=new Scene(portrait?280:936,portrait?936:280);scene.portrait=portrait;scene.hit(0,0,scene.w,scene.h,'underlying');toast(scene,'设置已保存，下次打开时生效');

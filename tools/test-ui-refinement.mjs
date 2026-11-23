@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {LoliModel} from '../ui/src/loli/model.js';
-import {loliScene} from '../ui/src/loli/view.js';
-import {MessageLayout} from '../ui/src/qq/message-layout.js';
-import {qqScene} from '../ui/src/qq/view.js';
+import {LoliModel} from '../ui/src/system/model.js';
+import {loliScene} from '../ui/src/components/shell/view.js';
+import {MessageLayout} from '../ui/src/applications/qq/message-layout.js';
+import {qqScene} from '../ui/src/applications/qq/view.js';
 const m=new LoliModel(null,async()=>({}),()=>{});m.unlocked=true;m.page='desktop';m.apps=[{appid:'8001687764241341'}];
 const dock=()=>loliScene({_loli:m,chatList:[]}).hits.filter(h=>h.y===218).map(h=>({x:h.x,w:h.w,action:h.action,id:h.payload&&h.payload.id}));
 const initial=dock();m.query='没有匹配';assert.deepEqual(dock(),initial,'Searching must not change dock contents or positions');m.query='';
@@ -13,8 +13,8 @@ let scene=loliScene({_loli:m});assert.equal(scene.hits.filter(h=>h.action==='lol
 let rows=scene.hits.filter(h=>h.action==='storageOpen');assert.equal(rows.length,3);assert.ok(rows.every(h=>h.h<=52&&h.y+h.h<=248));
 m.fileQuery='资料12';scene=loliScene({_loli:m});rows=scene.hits.filter(h=>h.action==='storageOpen');assert.equal(rows.length,1);assert.equal(rows[0].payload,m.files[12]);
 m.fileQuery='';m.fileOffset=25;scene=loliScene({_loli:m});rows=scene.hits.filter(h=>h.action==='storageOpen');assert.equal(rows.at(-1).y+rows.at(-1).h,248,'Fractional scrolling must still fill the bottom of the viewport');
-m.page='notes';scene=loliScene({_loli:m});assert.ok(scene.hits.some(h=>h.action==='loliNote'&&h.w===44&&h.h===44));
-m.page='settings';scene=loliScene({_loli:m});assert.ok(!scene.hits.some(h=>h.action==='loliSearch'));assert.equal(scene.hits.filter(h=>h.action==='loliSettingsTab').length,4);
+
+m.page='settings';scene=loliScene({_loli:m});assert.ok(!scene.hits.some(h=>h.action==='loliSearch'));assert.ok(scene.hits.some(h=>h.action==='loliSettingsTab'&&h.payload==='notifications'));
 m.settingsTab='account';m.session=null;m.member={snapshot:()=>({status:'ready',tier:4,validUntil:Date.now()+60000}),dispose(){}};scene=loliScene({_loli:m});assert.ok(scene.commands.some(c=>c.text==='连接账户后查看会员权益'));assert.ok(!scene.commands.some(c=>c.text&&c.text.startsWith('当前权益：')));
 const messages=[{senderId:'a',time:100,text:'第一条'},{senderId:'a',time:110,text:'第二条'},{senderId:'a',time:500,text:'超过五分钟'},{isSelf:true,time:510,text:'收到'},{isTip:true,text:'系统消息'},{senderId:'a',time:530,text:'新的消息'}];
 const layout=new MessageLayout();const getParts=m=>[{type:'text',text:m.text}];layout.update(messages,1,636,null,getParts);

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import {CanvasKeyboard,keyboardScene} from '../ui/src/ports/keyboard.js';
-import {clusters,textRows} from '../ui/src/ports/keyboard-text.js';
-import {localCandidates} from '../ui/src/ports/keyboard-fallback.js';
+import {CanvasKeyboard,keyboardScene} from '../ui/src/system/keyboard.js';
+import {clusters,textRows} from '../ui/src/components/keyboard-text.js';
+import {localCandidates} from '../ui/src/system/keyboard-fallback.js';
 const make=(text='',options={},spell)=>new CanvasKeyboard(spell?{Spell:spell}:{},text,()=>{},()=>{},options);
 for(const value of ['😀','e\u0301','👩🏽‍💻','🇨🇳','👨‍👩‍👧‍👦']){const k=make('前'+value+'后');k.key('left');k.key('backspace');assert.equal(k.text,'前后');assert.equal(k.cursor,1);k.key('left');k.key('right');assert.equal(k.cursor,1);}
 let k=make('第一行\n第二行');k.key('start');k.key('select');k.key('right');k.key('copy');assert.equal(k.history[0],'第');k.key('paste','换');assert.equal(k.text,'换一行\n第二行');k.key('selectAll');k.key('cut');assert.equal(k.text,'');k.key('paste');assert.equal(k.text,'换一行\n第二行');k.key('clearText');assert.ok(k.text);k.key('clearText');assert.equal(k.text,'');
 k=make('内容');k.key('n');k.key('i');k.key('language');assert.equal(k.text,'内容ni');assert.equal(k.layout,'en');k.key('symbols');assert.equal(k.layout,'sym');k.key('symbols');assert.equal(k.layout,'en');k.key('layout','9');k.key('6');k.key('4');assert.ok(k.candidates.some(c=>c.word==='你'));assert.equal(k.layout,'9');
 assert.ok(localCandidates('nihao','cn').some(c=>c.word==='你好'));
-k=make('中文\n'.repeat(300));let scene=keyboardScene(Object.assign(k,{portrait:true}));assert.ok(k.textOffset>0);assert.ok(k.editorRows.length>300);assert.ok(scene.commands.length<600);k.key('start');keyboardScene(k);assert.equal(k.textOffset,0);k.key('down');assert.ok(k.cursor>0);
+k=make('中文\n'.repeat(300));let scene=keyboardScene(k);assert.ok(k.textOffset>0);assert.ok(k.editorRows.length>300);assert.ok(scene.commands.length<600);k.key('start');keyboardScene(k);assert.equal(k.textOffset,0);k.key('down');assert.ok(k.cursor>0);
 k=make();k.candidates=Array.from({length:20},(_,i)=>({word:'候选'+i,rimeIndex:i}));k.portrait=true;k.candidatePage(1);assert.equal(k.candidateOffset,4);k.candidatePage(-1);assert.equal(k.candidateOffset,0);
 const data=new Map(),db={read:key=>data.get(key),write:(key,value)=>data.set(key,JSON.parse(JSON.stringify(value)))};k=new CanvasKeyboard({Dbase:db},'历史',()=>{},()=>{});k.key('copy');k.key('theme');k.finish(null);let restored=new CanvasKeyboard({Dbase:db},'',()=>{},()=>{});assert.equal(restored.history[0],'历史');assert.equal(restored.dark,false);
 k=new CanvasKeyboard({Dbase:db},'secret😀',()=>{},()=>{},{inputMode:'password'});assert.equal(k.history.length,0);k.key('copy');assert.equal(data.get('native_keyboard_clipboard')[0],'历史');scene=keyboardScene(k);assert.ok(!scene.commands.some(c=>String(c.text||'').includes('secret')));k.finish(null);
@@ -33,3 +33,13 @@ k=make();k.key('layout','en');scene=keyboardScene(k);const wrappedHost={...host,
 k=new CanvasKeyboard({Spell:spell},'',()=>{},()=>{});k.key('n');k.key('i');k.key('h');k.key('a');k.key('o');k.tick(Date.now()+3000);assert.equal(k.raw,'nihao','timeout preserves queued keystrokes as well as sent keys');assert.ok(k.candidates.some(c=>c.word==='你好'));
 k=new CanvasKeyboard({Dbase:db},'',()=>{},()=>{});k.key('layout','9');k.key('language');assert.equal(k.layout,'en');let resumed=new CanvasKeyboard({Dbase:db},'',()=>{},()=>{});assert.equal(resumed.layout,'en');resumed.key('language');assert.equal(resumed.layout,'9','language toggle restores last Chinese layout');
 k=new CanvasKeyboard({Spell:{...spell,clearLearning:()=>({ok:true})}},'',()=>{},()=>{});const oldSid=k.session;k.key('clearLearning');k.key('clearLearning');assert.ok(k.session&&k.session!==oldSid,'clearing Rime learning invalidates native sessions; recreate before next input');
+
+let live='', closed;
+k=new CanvasKeyboard({},'',value=>{closed=value;},()=>{},{field:'chat',onInput:value=>{live=value;}});
+k.portrait=true;
+k.key('n');k.key('i');
+assert.equal(live,'','Unselected pinyin is visible in the field without overwriting committed text');
+k.select(k.candidates.find(c=>c.word==='你'));
+assert.equal(live,'你','Candidate is committed to the field before dismissal');
+k.key('dismiss');
+assert.equal(closed,'你');

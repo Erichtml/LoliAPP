@@ -1,0 +1,10 @@
+import {layoutText,primeTextMetrics} from './text-layout';
+// UTF-16 offsets remain compatible with JS strings; every editing boundary is a
+// Unicode cluster boundary, including surrogate pairs, marks and ZWJ sequences.
+export function clusters(text){const out=[];let pos=0,join=false,regional=0;for(const ch of String(text||'')){const cp=ch.codePointAt(0),mark=/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f]/u.test(ch)||(cp>=0x1f3fb&&cp<=0x1f3ff)||(cp>=0xe0020&&cp<=0xe007f),ri=cp>=0x1f1e6&&cp<=0x1f1ff;
+ if(out.length&&(mark||join||cp===0x200d||(ri&&regional%2===1))){out[out.length-1].text+=ch;out[out.length-1].end+=ch.length;}else out.push({text:ch,start:pos,end:pos+ch.length});pos+=ch.length;join=cp===0x200d;regional=ri?regional+1:0;}return out;}
+export function boundary(text,pos,direction=-1){const p=Math.max(0,Math.min(String(text).length,Number(pos)||0));for(const c of clusters(text))if(p>c.start&&p<c.end)return direction>0?c.end:c.start;return p;}
+export function previous(text,pos){const p=boundary(text,pos);const a=clusters(text);for(let i=a.length-1;i>=0;i--)if(a[i].start<p)return a[i].start;return 0;}
+export function next(text,pos){const p=boundary(text,pos,1);for(const c of clusters(text))if(c.end>p)return c.end;return text.length;}
+export function textRows(text,width,size=17,password=false){const a=clusters(text);primeTextMetrics(password?'•':text,size);let row={start:0,end:0,cells:[],width:0},rows=[row];for(const c of a){if(c.text==='\n'){row.end=c.start;row={start:c.end,end:c.end,cells:[],width:0};rows.push(row);continue;}const label=password?'•':c.text,w=layoutText(label,1000,{size,maxLines:1}).w;if(row.cells.length&&row.width+w>width){row={start:c.start,end:c.start,cells:[],width:0};rows.push(row);}row.cells.push({...c,label,x:row.width,w});row.width+=w;row.end=c.end;}return rows;}
+export function positionAt(rows,x,y,lineHeight=26){const row=rows[Math.max(0,Math.min(rows.length-1,Math.floor(y/lineHeight)))];for(const c of row.cells)if(x<c.x+c.w/2)return c.start;return row.end;}

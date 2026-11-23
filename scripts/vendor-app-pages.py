@@ -1,7 +1,7 @@
 """Import original business scripts, leaving original templates/styles untouched."""
 from pathlib import Path
 import re
-src=Path('/tmp/coding/LoliAPP/ui/src');dst=Path('ui/src/ports/original')
+src=Path('/tmp/coding/LoliAPP/ui/src');dst=Path('ui/src/applications/legacy/original')
 # Only JS dependencies; no original page templates or layouts are shipped.
 for p in (src/'res').rglob('*.js'):
  out=dst/p.relative_to(src);out.parent.mkdir(parents=True,exist_ok=True)
@@ -12,16 +12,18 @@ for name in ['bilis','chaty','music','novel','shop','timetable']:
  text=text.replace("import VideoPlayer from '../tools/video.vue';","const VideoPlayer = {};")
  text=text.replace("require('bridge')","globalThis.__frameLabAppsBridge")
  text=re.sub(r"require\('\./novel/icons/[^']+'\)","''",text)
- p=dst/('pages/apps/'+name+'.js');p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
+ p=dst.parent.parent/('bilibili' if name=='bilis' else name)/'controller.js'
+ text=text.replace('../../res/', '../legacy/original/res/').replace('./novel/api.js','./api.js')
+ p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
 for p in (src/'pages/apps/novel').glob('*.js'):
- out=dst/p.relative_to(src);out.parent.mkdir(parents=True,exist_ok=True);out.write_text(p.read_text())
+ out=dst.parent.parent/'novel'/p.name;out.parent.mkdir(parents=True,exist_ok=True);out.write_text(p.read_text())
 p=dst/'res/base.js';text=p.read_text()
 for name in ['openKeyboard','openGallery']:
  text=text.replace('export function '+name+'(', 'function legacy'+name+'(')
-text="import {openHostKeyboard,openHostGallery} from '../../../qq/res/loli-host.js';\n"+text+"\nexport const openKeyboard=openHostKeyboard;\nexport const openGallery=openHostGallery;\n"
+text="import {openHostKeyboard,openHostGallery} from '../../../../system/services/loli-host.js';\n"+text+"\nexport const openKeyboard=openHostKeyboard;\nexport const openGallery=openHostGallery;\n"
 p.write_text(text)
 # Use the common host timer registry, not another global timer pump.
-p=dst/'res/runtime-timers.js';p.write_text("export {setTimeout,clearTimeout,setInterval,clearInterval} from '../../../qq/res/runtime-timers.js';\n")
+p=dst/'res/runtime-timers.js';p.write_text("export {setTimeout,clearTimeout,setInterval,clearInterval} from '../../../../compat/falcon/runtime-timers.js';\n")
 # Resolve original image require() calls to bounded runtime assets.
 import shutil
 for p in dst.rglob('*.js'):
