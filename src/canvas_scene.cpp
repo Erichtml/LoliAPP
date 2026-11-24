@@ -31,6 +31,14 @@ std::vector<uint32_t> codepoints(const std::string&s){
  }return out;
 }
 bool isCjk(uint32_t cp){return (cp>=0x2e80&&cp<=0x9fff)||(cp>=0xf900&&cp<=0xfaff)||(cp>=0x20000&&cp<=0x323af)||(cp>=0xff01&&cp<=0xff60);}
+constexpr float smallCjkLimit = 14.f;
+FT_Pos smallCjkStrokeGain(float size, int weight) {
+ // At ten physical pixels a thin stroke can cover only part of a pixel.
+ // Reinforce regular outlines by at most 1/8 px and taper to zero at 14 px.
+ const auto sizeFactor = std::clamp((smallCjkLimit - size) / 4.f, 0.f, 1.f);
+ const auto weightFactor = std::clamp((500 - weight) / 100.f, 0.f, 1.f);
+ return std::lround(8.f * sizeFactor * weightFactor);
+}
 using CoverageTable = std::array<uint8_t, 256>;
 
 const CoverageTable& smallTextCoverage(Color ink) {
@@ -116,7 +124,7 @@ struct CanvasScene::State{
   FT_Vector delta{FT_Pos(phase)*16,0};FT_Set_Transform(face,nullptr,phase?&delta:nullptr);
   // Tiny CJK strokes need fitting on both axes. Light hinting plus fractional
   // origins spreads equal stems over different pixel columns at these sizes.
-  const bool fittedCjk=isCjk(cp)&&(!modern||size<=14.f);
+  const bool fittedCjk=isCjk(cp)&&(!modern||size<=smallCjkLimit);
   const auto hint=FT_LOAD_NO_BITMAP|(fittedCjk?(FT_LOAD_FORCE_AUTOHINT|FT_LOAD_TARGET_NORMAL):(modern?FT_LOAD_TARGET_LIGHT:FT_LOAD_TARGET_NORMAL));
   if(!FT_Load_Char(face,cp,hint)){
    auto* slot = face->glyph;
@@ -127,9 +135,11 @@ struct CanvasScene::State{
     const auto pixelSize = FT_F26Dot6((size64 + 32) / 64 * 64);
     loaded = !FT_Set_Char_Size(face, 0, pixelSize, 72, 72) && !FT_Load_Char(face, cp, hint);
    }
-   if (loaded && face != unified && weight > 400 && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
-    const FT_Pos grade = FT_Pos((weight - 400) * 64 / 400);
-    FT_Outline_EmboldenXY(&slot->outline, grade, grade);
+   if (loaded && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+    const FT_Pos syntheticWeight = face != unified ? (weight - 400) * 64 / 400 : 0;
+    const FT_Pos opticalGain = modern && fittedCjk ? smallCjkStrokeGain(size64 / 64.f, weight) : 0;
+    const FT_Pos grade = syntheticWeight + opticalGain;
+    if (grade) FT_Outline_EmboldenXY(&slot->outline, grade, grade);
    }
    auto* s = slot;
    if(loaded&&!FT_Render_Glyph(s,FT_RENDER_MODE_NORMAL)){
@@ -199,7 +209,7 @@ struct CanvasScene::State{
    int baseline=(modern?int(std::round(y)):int(y))+ascent;
    // Fractional mask variants move ink, not advances. The pen stays exact.
    for (auto cp : row) {
-    const bool smallCjk = modern && size <= 14.f && isCjk(cp);
+    const bool smallCjk = modern && size <= smallCjkLimit && isCjk(cp);
     const int q = modern && !smallCjk ? int(std::round(x * 4)) : int(std::round(x)) * 4;
     const auto& g = glyph(cp, size, weight, modern, unsigned(q % 4));
     for (int dy = 0; dy < g.h; ++dy) {
