@@ -14,12 +14,23 @@ for(const portrait of [false,true])for(const dark of [true,false])for(const layo
  const byAction=action=>scene.hits.find(h=>h.payload.args[0]===action);
  if(portrait){assert.equal(byAction('cancel'),undefined);assert.equal(byAction('done'),undefined);assert.ok(byAction('dismiss'));assert.ok(scene.commands.every(c=>c.text!=='编辑内容'));}
  else assert.ok(byAction('cancel').y>24&&byAction('done').y>24,'the top edge belongs to the control center gesture');
- const mode=byAction(layout==='sym'?'symMode':'language');assert.ok(mode.w>=50,'function labels have readable widths');
+ const mode=byAction(layout==='sym'?'symMode':'language');assert.ok(mode.w>=(portrait&&layout!=='sym'?30:50),'function labels have readable widths');
  const candidates=scene.hits.filter(h=>h.payload.args[0]==='candidate'),letters=scene.hits.filter(h=>h.payload.args[0]==='insert');
  assert.ok(Math.max(...candidates.map(h=>h.y+h.h))+6<=Math.min(...letters.map(h=>h.y)),'candidate lane is separate from keys');
- assert.equal(candidates.length,portrait?4:8);assert.ok(byAction('nextCandidates'));assert.equal(byAction('prevCandidates'),undefined);
+ assert.equal(candidates.length,portrait?5:8);assert.ok(byAction('nextCandidates'));assert.equal(byAction('prevCandidates'),undefined);
  assert.equal(byAction('space').y,portrait?866:232,'all layouts share a baseline');
- if(layout==='9'){const digit=value=>letters.find(h=>h.payload.args[1]===value);assert.equal(digit('4').x,digit('7').x);assert.equal(digit('2').x,digit('5').x);}
+ if(layout==='9'){
+  const digit=value=>letters.find(h=>h.payload.args[1]===value);
+  assert.equal(digit('1').x,digit('4').x);
+  assert.equal(digit('4').x,digit('7').x);
+  assert.equal(digit('2').x,digit('5').x);
+  assert.equal(digit('0').x,byAction('clear').x);
+  assert.equal(digit('？').x,digit('！').x);
+ }
+ if(portrait){
+  assert.ok(scene.hits.some(h=>h.payload.args[0]==='layout'&&h.payload.args[1]==='num'));
+  if(layout!=='sym')assert.ok(scene.commands.some(c=>c.text===(layout==='en'?'英':'中')));
+ }
  for(const [w,h] of [[936,280],[966,260],[960,280]]){
   const [width,height]=portrait?[h,w]:[w,h];
   for(const c of JSON.parse(scene.serialize(width,height)))assert.ok([c.x,c.y,c.w,c.h].every(Number.isFinite));

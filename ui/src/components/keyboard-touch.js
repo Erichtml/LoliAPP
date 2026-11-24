@@ -1,3 +1,4 @@
+import {PORTRAIT_KEYBOARD_TOP} from './input-field';
 import {positionAt} from './keyboard-text';
 const within=(p,r)=>r&&p.x>=r.x&&p.x<r.x+r.w&&p.y>=r.y&&p.y<r.y+r.h;
 export function keyboardTouch(k,host,phase,event){
@@ -13,7 +14,8 @@ export function keyboardTouch(k,host,phase,event){
  for(const raw of Array.from(changed)){
   const p=host.point({changedTouches:[raw]});if(!p)continue;const id=String(raw.identifier??raw.id??'single');
   if(phase==='start'){
-   if(k.touches.has(id)){handled=true;continue;}if(p.y<=24||p.x<=16||host._touch?.pull)continue;
+   if(k.touches.has(id)){handled=true;continue;}const backEdge=k.portrait&&p.y>=PORTRAIT_KEYBOARD_TOP?8:16;
+   if(p.y<=24||p.x<=backEdge||host._touch?.pull)continue;
    const hit=scene.at(p.x,p.y);if(hit?.payload?.method!=='canvasKeyboard')continue;
    const [key,value]=hit.payload.args||[];k.touches.set(id,{raw,x:p.x,y:p.y,lastX:p.x,lastY:p.y,key,value,hit,start:Date.now(),repeatAt:Date.now()+480,revision:k.stateRevision||0,panel:k.panel});handled=true;
   }else{

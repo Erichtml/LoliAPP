@@ -4,6 +4,7 @@ import {textRows} from './keyboard-text';
 import {paintFocusedInput,PORTRAIT_KEYBOARD_TOP} from './input-field';
 import {uiColors} from './theme';
 const SLIDE_MS=210;
+export const keyboardCandidateCapacity=portrait=>portrait?5:8;
 
 export function keyboardScene(k){
  const portrait=!!k.portrait,s=new Scene(portrait?280:936,portrait?936:280),dark=k.systemAppearance?!s.light:k.dark!==false;
@@ -17,7 +18,7 @@ export function keyboardScene(k){
   edge:'#b6afc3',primary:'#63448c',primaryInk:'#ffffff',tray:'#edeaf3'
  };
  const {ink,muted,background,board,cap,utility,active,accent,pressed,line,warning,edge,primary,primaryInk,tray}=palette;
- const left=portrait?8:288,width=s.w-left-8,top=portrait?734:106,step=portrait?44:42,bottomY=top+3*step,bottomH=portrait?47:44,cell=width/10;
+ const left=portrait?8:288,width=s.w-left-8,top=portrait?731:106,step=portrait?45:42,bottomY=top+3*step,bottomH=portrait?54:44,cell=width/10;
  s.portrait=portrait;s.light=!dark;
  if(portrait){
   s.rect(0,PORTRAIT_KEYBOARD_TOP,s.w,s.h-PORTRAIT_KEYBOARD_TOP,board,16);
@@ -37,12 +38,12 @@ export function keyboardScene(k){
   if(fill||down)s.rect(x+inset,y+(raised&&down?4:2),w-2*inset,height,down?pressed:fill,radius);
  };
  const key=(label,x,y,w,h,action,value,icon,style={})=>{
-  const {fill,color=ink,size=portrait?15:16,raised=!!fill&&y>=top&&y<bottomY+bottomH}=style;
+  const {fill,color=ink,size=portrait?15:16,raised=!!fill&&y>=top&&y<bottomY+bottomH,fixedBaseline=false}=style;
   keycap(x,y,w,h,fill,raised);
   const labelY=raised?y-1:y;
   if(icon){const z=Math.min(portrait?20:21,w-8,h-8);s.icon(icon,x+(w-z)/2,labelY+(h-z)/2,z,color);}
-  else if(Array.from(label).length===1)text(label,x+1,labelY,w-2,h,size,color);
-  else text(label,x+4,labelY,w-8,h,size,color);
+  else if(Array.from(label).length===1)text(label,x+1,labelY,w-2,h,size,color,{fixedBaseline});
+  else text(label,x+4,labelY,w-8,h,size,color,{fixedBaseline});
   hit(x,y,w,h,action,value);
  };
  if(!portrait){
@@ -73,35 +74,53 @@ export function keyboardScene(k){
   if(maxOffset>0){const track=ph,thumb=Math.max(22,ph*ph/(rows.length*26));s.rect(px+pw+5,py,2,track,dark?'#ffffff12':'#00000012',1);s.rect(px+pw+5,py+(track-thumb)*k.textOffset/maxOffset,2,thumb,muted,1);}
  }else{
   k.editorRect=null;
-  key('',214,913,48,23,'dismiss',null,'keyboard-hide',{color:muted});
   s.rect(94,927,92,4,muted,2);
  }
- const toolY=portrait?599:228,toolHeight=portrait?32:42;
- s.rect(12,toolY+2,256,toolHeight-4,tray,10);
- [['←','left',36],['→','right',36],['编辑','edit',60],['剪贴板','clip',64],['扫描','scan',60]].reduce((x,[label,a,w],i)=>{
-  const panel=i>1,on=k.panel===a;key(label,x,toolY,w,toolHeight,panel?'panel':a,panel?a:undefined,null,{size:i>1?13:18,fill:on?active:null,color:on?accent:ink});return x+w;
- },12);
- if(!portrait)s.rect(left-9,25,1,249,line);
+ const toolY=portrait?598:228,toolHeight=portrait?32:42;
+ if(portrait){
+  s.rect(left,toolY+2,width,toolHeight-4,tray,10);
+  const tools=[['left','←'],['right','→'],['edit','','edit'],['clip','','copy'],['scan','','expand'],['dismiss','','keyboard-hide']];
+  const toolWidth=width/tools.length;
+  tools.forEach(([action,label,icon],i)=>{
+   const opensPanel=['edit','clip','scan'].includes(action);
+   const on=k.panel===action;
+   key(label,left+i*toolWidth,toolY,toolWidth,toolHeight,opensPanel?'panel':action,
+    opensPanel?action:undefined,icon,{size:20,fill:on?active:null,color:on?accent:muted});
+  });
+ }else{
+  s.rect(12,toolY+2,256,toolHeight-4,tray,10);
+  [['←','left',36],['→','right',36],['编辑','edit',60],['剪贴板','clip',64],['扫描','scan',60]].reduce((x,[label,action,w],i)=>{
+   const opensPanel=i>1,on=k.panel===action;
+   key(label,x,toolY,w,toolHeight,opensPanel?'panel':action,opensPanel?action:undefined,null,
+    {size:opensPanel?13:18,fill:on?active:null,color:on?accent:ink});
+   return x+w;
+  },12);
+  s.rect(left-9,25,1,249,line);
+ }
  const tabs=[['en','英文'],['cn','拼音'],['9','九键'],['num','数字'],['sym','符号']];
  const tabY=portrait?632:26,tabH=32;
  s.rect(left,tabY+2,width,tabH-4,tray,10);
  tabs.forEach(([id,label],i)=>{const w=width/5,on=k.layout===id;key(label,left+i*w,tabY,w-1,tabH,'layout',id,null,{size:13,fill:on?active:null,color:on?accent:muted});});
- const candidateY=portrait?690:61,candidateH=portrait?38:39,composeY=portrait?665:candidateY;
+ const candidateY=portrait?686:61,candidateH=39,composeY=portrait?664:candidateY;
  const composeW=portrait?width:124,composeH=portrait?22:candidateH,items=k.candidates?.length?k.candidates:k.predictions||[],off=k.candidateOffset||0;
  const chinese=k.layout==='cn'||k.layout==='9',composing=k.preview||k.composition,notice=!composing&&k.error,canRetry=k.failed&&chinese;
  const status=(composing?(portrait?'':composing):notice)||({cn:'全拼',en:'English',num:'数字',sym:k.symEnglish?'英文符号':'中文符号','9':'九键拼音'}[k.layout]);
  if(!portrait||!composing)text(status,left+5,composeY,composeW-(canRetry?35:10),composeH,notice?11:13,notice?warning:composing?accent:muted,{align:'left'});
  if(canRetry)key('',left+composeW-28,composeY,28,composeH,'retry',null,'refresh',{color:warning});
- const candidateX=portrait?left:left+composeW,candidateW=portrait?width:width-composeW,capacity=portrait?4:8,visible=items.slice(off,off+capacity),nav=portrait?25:29,cw=(candidateW-nav*2)/capacity;
+ const candidateX=portrait?left:left+composeW,candidateW=portrait?width:width-composeW;
+ const capacity=keyboardCandidateCapacity(portrait),visible=items.slice(off,off+capacity);
+ const hasPrevious=off>0||(k.session&&k.page>0),hasNext=off+capacity<items.length||(k.session&&k.isLastPage===false);
+ const nav=portrait?26:29,prevWidth=portrait&&!hasPrevious?0:nav,nextWidth=portrait&&!hasNext?0:nav;
+ const cw=(candidateW-prevWidth-nextWidth)/capacity;
  if(!portrait||k.panel!=='edit'){
   s.rect(candidateX,candidateY,candidateW,candidateH,tray,10);
-  if(off>0||(k.session&&k.page>0))key('‹',candidateX,candidateY,nav,candidateH,'prevCandidates',null,null,{size:20});
+  if(hasPrevious)key('‹',candidateX,candidateY,nav,candidateH,'prevCandidates',null,null,{size:20});
   visible.forEach((c,i)=>{
-   const x=candidateX+nav+i*cw;
+   const x=candidateX+prevWidth+i*cw;
    if(i>1)s.rect(x-1,candidateY+12,1,candidateH-24,line,1);
-   key(c.word,x,candidateY,cw-1,candidateH,'candidate',c,null,{size:15,fill:i===0?active:null,color:i===0?accent:ink});
+   key(c.word,x,candidateY,cw-1,candidateH,'candidate',c,null,{size:15,fill:i===0&&!portrait?active:null,color:i===0?accent:ink,fixedBaseline:true});
   });
-  if(off+capacity<items.length||(k.session&&k.isLastPage===false))key('›',candidateX+candidateW-nav,candidateY,nav,candidateH,'nextCandidates',null,null,{size:20});
+  if(hasNext)key('›',candidateX+candidateW-nav,candidateY,nav,candidateH,'nextCandidates',null,null,{size:20});
  }
  if(k.panel){
   const panelTop=portrait&&k.panel==='edit'?candidateY:top,panelHeight=s.h-panelTop-(portrait?16:8);
@@ -130,13 +149,33 @@ export function keyboardScene(k){
  }
  const letters=['qwertyuiop','asdfghjkl','zxcvbnm'];
  if(k.layout==='9'){
-  const w=width/4;
-  [['，','2 ABC','3 DEF'],['4 GHI','5 JKL','6 MNO'],['7 PQRS','8 TUV','9 WXYZ']].forEach((row,r)=>row.forEach((label,i)=>{
-   const x=left+i*w,y=top+r*step;
-   if(i===0&&r===0){key(label,x,y,w-1,step,'insert',label,null,{fill:utility,size:22});return;}
-   keycap(x,y,w-1,step,cap,true);text(label[0],x,y,w,step*.63,portrait?26:22);text(label.slice(2),x,y+step*.53,w,step*.33,10,muted);hit(x,y,w-1,step,'insert',label[0]);
+  const railWidth=width*.16,actionWidth=width*.16,digitWidth=(width-railWidth-actionWidth)/3;
+  const punctuation=['，','？','。','！'],punctuationHeight=3*step/punctuation.length;
+  keycap(left,top,railWidth,3*step,utility,true);
+  punctuation.forEach((mark,i)=>{
+   const y=top+i*punctuationHeight;
+   const down=held.some(({hit:r})=>r.payload.args[0]==='insert'&&r.payload.args[1]===mark);
+   if(down)s.rect(left+3,y+3,railWidth-6,punctuationHeight-6,pressed,5);
+   if(i)s.rect(left+8,y,railWidth-16,1,line);
+   text(mark,left,y,railWidth,punctuationHeight,17);
+   hit(left,y,railWidth,punctuationHeight,'insert',mark);
+  });
+  const rows=[['','ABC','DEF'],['GHI','JKL','MNO'],['PQRS','TUV','WXYZ']];
+  rows.forEach((row,r)=>row.forEach((label,i)=>{
+   const digit=String(r*3+i+1),x=left+railWidth+i*digitWidth,y=top+r*step;
+   if(digit==='1'){
+    key(digit,x,y,digitWidth,step,'insert',digit,null,{fill:cap,size:21,fixedBaseline:true});
+   }else{
+    keycap(x,y,digitWidth,step,cap,true);
+    text(digit,x,y+4,digitWidth,13,11,muted,{fixedBaseline:true});
+    text(label,x,y+16,digitWidth,step-19,portrait?17:19,ink,{fixedBaseline:true});
+    hit(x,y,digitWidth,step,'insert',digit);
+   }
   }));
-  [['','backspace',null,'keyboard-delete'],['。','insert','。'],['重输','clear']].forEach(([label,a,v,icon],i)=>key(label,left+3*w,top+i*step,w-1,step,a,v,icon,{fill:utility}));
+  const actionX=s.w-8-actionWidth;
+  key('',actionX,top,actionWidth,step,'backspace',null,'keyboard-delete',{fill:utility});
+  key('重输',actionX,top+step,actionWidth,step,'clear',null,null,{fill:utility,size:13});
+  key('0',actionX,top+2*step,actionWidth,step,'insert','0',null,{fill:utility,size:21,fixedBaseline:true});
  }else if(k.layout==='num'||k.layout==='sym'){
   const num=['123+-','456*/','789=%','∞0.⌫↵'],cn=['，。？！…','：、；“”','（）《》@','—·【】_'],en=[',.?!^',':;"\'`','()<>@','_-=[]'];const lines=k.layout==='num'?num:k.symPage?['~\"￥€£','$&+*/','\\|{}[',']<>^`']:k.symEnglish?en:cn;
   const h=3*step/4,w=width/5;
@@ -146,22 +185,46 @@ export function keyboardScene(k){
   }));
  }else{
   const upper=k.layout==='en'&&k.upper;
-  letters.forEach((line,r)=>{const offset=(10-line.length)/2;Array.from(line).forEach((ch,i)=>{
-   const label=upper?ch.toUpperCase():ch;
-   key(label,left+(offset+i)*cell,top+r*step,cell-.5,step,'insert',label,null,{fill:cap,size:portrait?21:24});
-  });});
+  letters.forEach((row,r)=>{
+   const inset=(10-row.length)/2*cell;
+   Array.from(row).forEach((ch,i)=>{
+    const value=upper?ch.toUpperCase():ch;
+    const label=portrait&&chinese?ch.toUpperCase():value;
+    key(label,left+inset+i*cell,top+r*step,cell,step,'insert',value,null,
+     {fill:cap,size:portrait?19:24,fixedBaseline:true});
+   });
+  });
   const edge=cell*1.5,y=top+2*step;
-  if(chinese)key("'",left,y,edge-.5,step,'insert',"'",null,{fill:utility,size:21});
-  else key('',left,y,edge-.5,step,'shift',null,'keyboard-shift',{fill:upper?active:utility,color:upper?accent:ink});
-  key('',left+width-edge,y,edge-.5,step,'backspace',null,'keyboard-delete',{fill:utility});
+  if(chinese)key(portrait?'分词':"'",left,y,edge,step,'insert',"'",null,{fill:utility,size:portrait?12:21});
+  else key('',left,y,edge,step,'shift',null,'keyboard-shift',{fill:upper?active:utility,color:upper?accent:ink});
+  key('',left+width-edge,y,edge,step,'backspace',null,'keyboard-delete',{fill:utility});
  }
- const spaceLabel=chinese?'空格':k.layout==='en'?'space':'空格';
- const controls=k.layout==='sym'?
-  [[k.symEnglish?'中符':'英符',2,'symMode'],['换页',1.5,'symNext'],['',1.5,'backspace',null,'keyboard-delete'],[spaceLabel,3,'space'],['返回',2,'symbols']]:
-  [['符号',1.5,'symbols'],['',2,'language',null,'keyboard-globe'],[spaceLabel,3.5,'space'],[chinese?'，':',',1,'insert',chinese?'，':','],['',2,portrait&&k.submitOnReturn?'submit':'enter',null,portrait&&k.field?.endsWith('-search')?'search':'keyboard-return']];
- let col=0;for(const [label,span,a,v,icon] of controls){
-  const emphasized=a==='submit'||a==='enter'&&k.field?.endsWith('-search');
-  key(label,left+col*cell,bottomY,span*cell-.5,bottomH,a,v,icon,{fill:emphasized?primary:a==='space'?cap:utility,color:emphasized?primaryInk:a==='space'?muted:ink,size:13});col+=span;
+ const returnKey=span=>['',span,portrait&&k.submitOnReturn?'submit':'enter',null,
+  portrait&&k.field?.endsWith('-search')?'search':'keyboard-return'];
+ const languageLabel=k.layout==='en'?'英':'中';
+ const punctuation=chinese?['，','。']:[',','.'];
+ const spaceLabel=k.layout==='en'?'space':'空格';
+ const spaceKey=(span)=>[portrait?'':spaceLabel,span,'space',null,portrait?'keyboard-space':null];
+ let controls;
+ if(k.layout==='sym'){
+  controls=[[k.symEnglish?'中符':'英符',2,'symMode'],['换页',1.5,'symNext'],['',1.5,'backspace',null,'keyboard-delete'],spaceKey(3),['返回',2,'symbols']];
+ }else if(portrait){
+  const isNumeric=k.layout==='num';
+  const modeKey=isNumeric?['返回',1.55,'symbols']:['123',1.55,'layout','num'];
+  controls=[['符',1.4,'layout','sym'],modeKey];
+  if(k.layout==='9')controls.push(spaceKey(3.8),[languageLabel,1.55,'language'],returnKey(1.7));
+  else controls.push([punctuation[0],.9,'insert',punctuation[0]],spaceKey(2.7),
+   [punctuation[1],.9,'insert',punctuation[1]],[languageLabel,1.2,'language'],returnKey(1.35));
+ }else{
+  controls=[['符号',1.5,'symbols'],['',2,'language',null,'keyboard-globe'],spaceKey(3.5),[punctuation[0],1,'insert',punctuation[0]],returnKey(2)];
+ }
+ let col=0;
+ for(const [label,span,action,value,icon] of controls){
+  const emphasized=action==='submit'||action==='enter'&&k.field?.endsWith('-search');
+  const keyWidth=Math.min(left+width-(left+col*cell),span*cell);
+  key(label,left+col*cell,bottomY,keyWidth,bottomH,action,value,icon,
+   {fill:emphasized?primary:action==='space'?cap:utility,color:emphasized?primaryInk:action==='space'?muted:ink,size:13});
+  col+=span;
  }
  return s;
 }
