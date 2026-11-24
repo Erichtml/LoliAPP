@@ -67,6 +67,8 @@ const shapes={
  reply:'<path d="m9 5-7 7 7 7M2 12h11a8 8 0 0 1 8 8"/>',
  expand:'<path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/>',
  chat:'<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2v-6a8.5 8.5 0 1 1 17-3.5Z"/><path d="M7 10h9M7 14h6"/>',
+ bell:'<path d="M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9M10 21h4"/>',
+ 'bell-off':'<path d="M9 3a6 6 0 0 1 9 5c0 2 .3 3.4.8 4.5M6 7.5V8c0 6-3 7-3 9h14M10 21h4M3 3l18 18"/>',
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
  group:'<circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 5a3.5 3.5 0 0 1 0 7M19 15a6 6 0 0 1 3 5"/>',
  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',

@@ -474,7 +474,8 @@ export default {
       const t=this._touch={desktopEdge,x:p.x,y:p.y,lastY:p.y,time:Date.now(),lastX:p.x,lastAt:Date.now(),vx:0,vy:0,moved:false,held:false,pull:!!(this._loli&&this._loli.unlocked&&!this._controlOpen&&p.y<=24),edge:!!(this._loli&&this._loli.unlocked&&!this._overview&&!this._controlOpen&&p.y>=((this._scene?this._scene.h:280)-18))};
       if(['keyboard','picker','camera'].includes(this._workspace))t.edge=false;
       t.controlTab=p.x<(this._scene?.w||936)/2?'notifications':'controls';
-      t.notificationScroll=this._controlOpen&&this._controlTab==='notifications'&&p.y>=(this._controlPortrait?150:102)&&p.y<(this._scene?.h||280)-17;
+      const listBounds=this._scene?.notificationListBounds;
+      t.notificationScroll=this._controlOpen&&this._controlTab==='notifications'&&!!listBounds&&p.y>=listBounds[1]&&p.y<listBounds[1]+listBounds[3];
       t.back=!!(this.canGestureBack()&&!t.edge&&p.x<=16);
       const hit=this._scene&&this._scene.at(p.x,p.y);t.hit=hit;t.hitKey=this.inputHitKey(hit);t.owner=this.inputOwner();if(this._controlOpen&&hit&&hit.action==='controlSlider'){if(hit.payload.key==='volume'&&this._controls.volumeAvailable===false){this.toast('系统音量接口不可用');t.held=true;return;}t.slider=hit;t.sliderStart=this._controls[hit.payload.key];this.moveControlSlider(hit,p);return;}
       const qqListHit=hit&&hit.action==='chat';

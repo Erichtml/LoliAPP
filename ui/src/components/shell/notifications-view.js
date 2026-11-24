@@ -1,14 +1,71 @@
 import {themeColor,uiColors} from '../theme';
 import {Scene} from '../scene';
-import {wallpaper} from './home';
+import {appIcon,wallpaper} from './home';
 
 const ink=uiColors.ink,muted=uiColors.muted;
 const shadeBase=themeColor('#222630','#e1e6ef');
 const shadeOverlay=themeColor('#171b25eb','#f4f6faee');
-const unreadCard=themeColor('#303746','#e7edf8');
+const unreadCard=themeColor('#2d3441','#ffffff');
+const readCard=themeColor('#252a34','#f5f6fa');
+const unreadAccent=themeColor('#b6c8fb','#40599c');
+const statusBadge=themeColor('#3a4763','#e5ebfc');
 const text=(s,value,x,y,w,h,size,color=ink,extra={})=>s.text(value,x,y,w,h,size,color,{valign:'center',...extra});
 const sourceName={qq:'QQ',chaty:'Chaty'};
 const sourceIcon=entry=>entry.route==='update'?'refresh':entry.route==='qq'||entry.route==='chaty'?'chat':'spark';
+
+function notificationTime(timestamp){
+ const date=new Date(timestamp);
+ if(!Number.isFinite(timestamp)||!Number.isFinite(date.getTime()))return '';
+ return [date.getHours(),date.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':');
+}
+
+function drawNotificationCard(s,entry,center,x,y,w,h){
+ const portrait=s.portrait,hasPreview=!!entry.desc;
+ const canDismiss=!entry.chat,canMute=canDismiss&&entry.route!=='update';
+ const actionsWidth=(Number(canDismiss)+Number(canMute))*40;
+ const textX=x+54,textWidth=w-62;
+ const timestamp=notificationTime(entry.ts);
+ const source=sourceName[entry.route]||(entry.route==='update'?'软件更新':'系统');
+ const icon=appIcon(entry.route);
+ const countLabel=!entry.read&&entry.count>1?(entry.count>99?'99+':String(entry.count)):'';
+ const statusWidth=countLabel?32:entry.read?0:13;
+
+ s.rect(x,y,w,h,entry.read?readCard:unreadCard,15);
+ if(icon)s.image(icon,x+12,y+12,32,32,8);
+ else{
+  s.rect(x+12,y+12,32,32,statusBadge,8);
+  s.icon(sourceIcon(entry),x+19,y+19,18,unreadAccent);
+ }
+ text(s,source,textX,y+6,textWidth-actionsWidth-statusWidth-(timestamp?38:0),19,13,muted);
+ if(timestamp)text(s,timestamp,x+w-actionsWidth-statusWidth-46,y+6,36,19,13,muted,{align:'right'});
+ if(countLabel){
+  const badgeX=x+w-actionsWidth-36;
+  s.rect(badgeX,y+7,30,17,statusBadge,8);
+  text(s,countLabel,badgeX,y+7,30,17,12,unreadAccent,{align:'center'});
+ }else if(!entry.read)s.rect(x+w-actionsWidth-14,y+13,6,6,unreadAccent,3);
+
+ // Portrait actions sit above the preview, so it can use the full text column.
+ const bodyWidth=textWidth-(portrait?0:actionsWidth);
+ const titleY=portrait?40:hasPreview?26:32;
+ text(s,entry.title,textX,y+titleY,bodyWidth,23,16,ink,{weight:600});
+ if(hasPreview){
+  text(s,entry.desc,textX,y+titleY+23,bodyWidth,portrait?38:20,14,muted,
+   {wrap:portrait,lineHeight:18,valign:portrait?'top':'center'});
+ }
+ s.hit(x,y,w,h,'loliNotificationOpen',entry);
+ if(canDismiss){
+  const actionY=y+(portrait?0:Math.floor((h-40)/2));
+  const dismissX=x+w-40;
+  s.icon('close',dismissX+12,actionY+12,16,muted);
+  s.hit(dismissX,actionY,40,40,'loliNotificationDismiss',entry.id);
+  if(canMute){
+   const mutedApp=center.muted.includes(entry.route);
+   const muteX=dismissX-40;
+   s.icon(mutedApp?'bell-off':'bell',muteX+11,actionY+11,18,mutedApp?unreadAccent:muted);
+   s.hit(muteX,actionY,40,40,'loliNotificationMute',entry.route);
+  }
+ }
+}
 
 export function notificationScene(v,shade=false){
  const m=v._loli,center=v._services.notifications;
@@ -21,7 +78,7 @@ export function notificationScene(v,shade=false){
   s.rect(0,0,w,h,shadeOverlay);
   s.blockInput();
  }else wallpaper(s,true);
- const left=portrait?12:24,top=portrait?150:102;
+ const left=portrait?12:24,top=portrait?(shade?150:108):72;
  text(s,'通知中心',shade?left:56,12,185,42,portrait?24:26);
  s.iconButton(shade?'close':'chevron',shade?w-left-32:12,18,shade?'controlClose':'loliPage',shade?null:'desktop');
  if(shade){
@@ -29,41 +86,30 @@ export function notificationScene(v,shade=false){
   s.rect(w/2-30,h-9,60,3,muted,2);
  }
  s.button('通知管理',shade?(portrait?w-124:w-358):(portrait?w-92:w-158),shade&&portrait?68:16,portrait?(shade?112:80):118,36,'loliNotificationSettings');
- const toolbarY=portrait?(shade?108:63):59;
- s.button(center.silent?'静音中':'静音',left,toolbarY,portrait?98:112,32,'loliNotificationMute');
- s.button('清除通知',left+(portrait?106:120),toolbarY,112,32,'loliNotificationsClear');
- const entries=center.entries;
- const items=entries;
+ const toolbarY=portrait?(shade?108:63):18,toolbarX=portrait?left:240;
+ s.button(center.silent?'静音中':'静音',toolbarX,toolbarY,98,32,'loliNotificationMute',undefined,center.silent);
+ if(center.entries.length)s.button('清除通知',toolbarX+106,toolbarY,112,32,'loliNotificationsClear');
+ const items=center.entries;
  const owner=shade?v:m,offsetKey=shade?'_notificationOffset':'offset',maxKey=shade?'_notificationMax':'scrollMax';
- const stride=portrait?90:66,viewHeight=h-top-17;
- const max=Math.max(0,items.length*stride-viewHeight);
+ const cardHeight=portrait?108:72,gap=8,stride=cardHeight+gap,viewHeight=h-top-17;
+ const listBounds=[left,top,w-2*left,viewHeight];
+ s.notificationListBounds=listBounds;
+ const max=Math.max(0,items.length*stride-gap-viewHeight);
  const offset=Math.max(0,Math.min(owner[offsetKey]||0,max));
  owner[offsetKey]=offset;owner[maxKey]=max;
  if(!items.length){
   const centerY=top+viewHeight/2;
-  s.icon('chat',w/2-12,centerY-33,24,muted);
+  s.rect(w/2-21,centerY-45,42,42,statusBadge,13);
+  s.icon('bell',w/2-11,centerY-35,22,unreadAccent);
   text(s,'暂无通知',left,centerY,w-2*left,32,16,muted,{align:'center'});
   return s;
  }
  const first=Math.floor(offset/stride);
- s.withClip([left,top,w-2*left,viewHeight],()=>{
-  for(let i=first;i<Math.min(items.length,first+Math.ceil(viewHeight/stride)+1);i++){
-   const entry=items[i],y=top+i*stride-offset,cardWidth=w-2*left;
-   s.rect(left,y,cardWidth,stride-7,entry.read?uiColors.surface:unreadCard,14);
-   s.rect(left+10,y+11,30,30,entry.route==='update'?'#bce4cf':'#d8dfee',9);
-   s.icon(sourceIcon(entry),left+17,y+18,16,'#222c39');
-   const title=(sourceName[entry.route]?sourceName[entry.route]+' · ':'')+entry.title+(entry.count>1?' · '+entry.count:'');
-   text(s,title,left+48,y+6,cardWidth-(portrait?93:232),27,15);
-   text(s,entry.desc,left+48,y+32,cardWidth-(portrait?94:232),portrait?42:23,13,muted,{wrap:portrait,lineHeight:17});
-   s.hit(left,y,cardWidth,stride-7,'loliNotificationOpen',entry);
-   if(!entry.chat){
-    s.iconButton('close',w-left-36,y+4,'loliNotificationDismiss',entry.id);
-    if(entry.route!=='update'){
-     const appMuted=center.muted.includes(entry.route);
-     if(portrait)s.button(appMuted?'响铃':'静音',w-left-52,y+48,44,27,'loliNotificationMute',entry.route);
-     else s.button(appMuted?'取消静音':'静音此应用',w-left-151,y+10,105,32,'loliNotificationMute',entry.route);
-    }
-   }
+ s.withClip(listBounds,()=>{
+  for(let i=first;i<items.length;i++){
+   const y=top+i*stride-offset;
+   if(y>=top+viewHeight)break;
+   if(y+cardHeight>top)drawNotificationCard(s,items[i],center,left,y,listBounds[2],cardHeight);
   }
  });
  return s;
