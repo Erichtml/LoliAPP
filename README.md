@@ -1,6 +1,6 @@
 # LoliFrameLab · LoliAPP 原生预览版
 
-LoliFrameLab 面向 ARM64 词典笔，提供独立桌面、多任务、系统工具和内置应用。商店名为「计算器」，AppID 为 `8001687764241362`。仓库记录的最近一次发布是 **0.5.93（3.0 预览版）**，日期为 2026 年 11 月 23 日。原 LoliAPP 使用自己的 AppID `8001687764241341`。版本详情见 [0.5.93 发布记录](docs/releases/0.5.93.md)。
+LoliFrameLab 面向 ARM64 词典笔，提供独立桌面、多任务、系统工具和内置应用。商店名为「计算器」，AppID 为 `8001687764241362`。仓库记录的最近一次发布是 **0.5.97（3.0 预览版）**，日期为 2026 年 11 月 24 日。原 LoliAPP 使用自己的 AppID `8001687764241341`。版本详情见 [0.5.97 发布记录](docs/releases/0.5.97.md)。
 
 主界面通过自研显示列表、FreeType 和原生绘制显示，支持 GLES 加速。设备画面尺寸来自 `cfg.json`。miniapp/Falcon 继续提供 AMR 安装、入口、JS 宿主和部分系统接口。能力范围见 [独立化计划](docs/independence-plan.md) 和 [依赖审计](docs/independence-audit.md)。
 
